@@ -108,7 +108,7 @@ const D = {
   'Темп последних пробежек (выше — быстрее)': 'Pace of recent runs (higher — faster)', 'Пробежка': 'Run',
 
   // ---------- Тренер ----------
-  'Очистить чат': 'Clear chat', 'Чтобы задавать вопросы, добавьте бесплатный ключ Gemini API:': 'To ask questions, add a free Gemini API key:',
+  'Очистить чат': 'Clear chat', 'печатает…': 'typing…', 'Gemini · на связи': 'Gemini · online', 'Чтобы задавать вопросы, добавьте бесплатный ключ Gemini API:': 'To ask questions, add a free Gemini API key:',
   'Ещё → Настройки': 'More → Settings', 'Там же инструкция, где его взять.': 'There is a guide on how to get one.',
   'Спросите про технику, программу или питание. Например:': 'Ask about form, your program or nutrition. For example:',
   'Как правильно делать румынскую тягу?': 'How do I do a Romanian deadlift properly?', 'Чем добрать 150 г белка за день?': 'How do I hit 150 g of protein a day?',

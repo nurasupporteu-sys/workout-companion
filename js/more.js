@@ -5,7 +5,7 @@ import * as G from './gemini.js';
 import { MEALS, pickFood, customFood, saveFood, calc, photoFlow } from './nutrition.js';
 import { applyTheme } from './theme.js';
 import { LANG } from './i18n.js';
-import { esc, uid, todayKey, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast } from './util.js';
+import { esc, uid, todayKey, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast, segPill } from './util.js';
 
 let root = null;
 
@@ -232,10 +232,12 @@ function settings() {
   const st = state.settings;
   const s = sheet(`<h2>Настройки</h2>
     <h3>Тема</h3>
-    <div class="seg" data-theme>${[['system', 'Системная'], ['light', 'Светлая'], ['dark', 'Тёмная']].map(([v, l]) => `<button data-v="${v}" class="${st.theme === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-
-    <h3>Фон</h3>
-    <div class="seg" data-bg>${[['plain', 'Однотонный'], ['color', 'Цветной']].map(([v, l]) => `<button data-v="${v}" class="${(st.bg || 'plain') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="theme-group">
+      <div class="seg" data-theme-seg>${[['system', 'Системная'], ['light', 'Светлая'], ['dark', 'Тёмная']].map(([v, l]) => `<button data-v="${v}" class="${st.theme === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="sub-row"><span>Фон</span>
+        <div class="seg sm" data-bg-seg>${[['plain', 'Однотонный'], ['color', 'Цветной']].map(([v, l]) => `<button data-v="${v}" class="${(st.bg || 'plain') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      </div>
+    </div>
 
     <h3>Язык</h3>
     <div class="seg" data-lang data-notr>${[['ru', 'Русский'], ['en', 'English']].map(([v, l]) => `<button data-v="${v}" class="${LANG === v ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -260,17 +262,18 @@ function settings() {
     <p class="hint" data-status></p>
     <button class="btn primary block" data-save>Сохранить</button>`, { tall: true });
 
+  segPill(s.el);
   s.el.querySelectorAll('[data-lang] button').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.v === LANG) return;
     st.lang = b.dataset.v; saveNow(); location.reload();
   }));
-  s.el.querySelectorAll('[data-bg] button').forEach((b) => b.addEventListener('click', () => {
+  s.el.querySelectorAll('[data-bg-seg] button').forEach((b) => b.addEventListener('click', () => {
     st.bg = b.dataset.v; applyTheme(); save();
-    s.el.querySelectorAll('[data-bg] button').forEach((x) => x.classList.toggle('on', x === b));
+    s.el.querySelectorAll('[data-bg-seg] button').forEach((x) => x.classList.toggle('on', x === b));
   }));
-  s.el.querySelectorAll('[data-theme] button').forEach((b) => b.addEventListener('click', () => {
+  s.el.querySelectorAll('[data-theme-seg] button').forEach((b) => b.addEventListener('click', () => {
     st.theme = b.dataset.v; applyTheme(); save();
-    s.el.querySelectorAll('[data-theme] button').forEach((x) => x.classList.toggle('on', x === b));
+    s.el.querySelectorAll('[data-theme-seg] button').forEach((x) => x.classList.toggle('on', x === b));
   }));
   const status = s.el.querySelector('[data-status]');
   s.el.querySelector('[data-check]').addEventListener('click', async () => {

@@ -211,3 +211,24 @@ export function pickPhoto() {
     input.click();
   });
 }
+
+// Сегментированный переключатель с капсулой, которая переезжает к выбранному пункту (как в нижнем меню)
+export function segPill(root) {
+  root.querySelectorAll('.seg').forEach((seg) => {
+    if (seg.querySelector('.seg-pill')) return;
+    const pill = document.createElement('span');
+    pill.className = 'seg-pill'; pill.setAttribute('aria-hidden', 'true');
+    seg.prepend(pill); seg.classList.add('has-pill');
+    const move = (instant) => {
+      const on = seg.querySelector('button.on');
+      if (!on) return;
+      if (instant) pill.style.transition = 'none';
+      pill.style.width = on.offsetWidth + 'px';
+      pill.style.transform = `translateX(${on.offsetLeft}px)`;
+      if (instant) { void pill.offsetWidth; pill.style.transition = ''; }
+    };
+    move(true);
+    requestAnimationFrame(() => move(true));
+    new MutationObserver(() => move(false)).observe(seg, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  });
+}
