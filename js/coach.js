@@ -5,10 +5,13 @@ import * as Agent from './agent.js';
 import { dayTotals } from './nutrition.js';
 import * as Strength from './strength.js';
 import * as Running from './running.js';
+import * as Media from './media.js';
 import { esc, todayKey, r0, toast, confirmSheet } from './util.js';
 
 let root = null;
 let busy = false;
+let pending = [];            // вложения к следующему сообщению: { kind, label, thumb, parts } или { loading: true }
+const mediaParts = new Map(); // ts сообщения -> части с файлами (только в памяти, до перезапуска)
 
 // Мини-markdown: **жирный**, списки, заголовки, переносы строк
 function md(text) {
@@ -56,10 +59,12 @@ export function render(el) {
         <p class="muted">Спросите про технику, программу или питание. Например:</p>
         ${['Как правильно делать румынскую тягу?', 'Чем добрать 150 г белка за день?', 'Почему не растёт жим лёжа?'].map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}
       </div>`}
-      ${msgs.map((m) => `<div class="msg ${m.role}">${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : md(m.text)}${actionsHtml(m)}</div>`).join('')}
+      ${msgs.map((m) => `<div class="msg ${m.role}">${mediaHtml(m)}${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : md(m.text)}${actionsHtml(m)}</div>`).join('')}
       ${busy ? '<div class="msg model typing"><span></span><span></span><span></span></div>' : ''}
     </div>
     <div class="composer">
+      <div class="attach-row" data-attach-row></div>
+      <button class="attach" data-attach aria-label="Прикрепить фото, видео или PDF">+</button>
       <textarea data-input rows="1" placeholder="Вопрос тренеру…"></textarea>
       <button class="send" data-send aria-label="Отправить" ${busy ? 'disabled' : ''}>↑</button>
     </div>`;
@@ -67,6 +72,8 @@ export function render(el) {
   const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; };
   input.addEventListener('input', grow);
   root.querySelector('[data-send]').addEventListener('click', () => send(input.value));
+  root.querySelector('[data-attach]').addEventListener('click', attach);
+  drawPending();
   root.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => send(b.dataset.q)));
   root.querySelectorAll('[data-undo]').forEach((b) => b.addEventListener('click', async () => {
     const m = state.chat.find((x) => String(x.ts) === b.dataset.undo);
@@ -82,6 +89,38 @@ export function render(el) {
   requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
 }
 
+function mediaHtml(m) {
+  if (!m.media || !m.media.length) return '';
+  return `<div class="msg-media">${m.media.map((a) => a.thumb
+    ? `<span class="thumb ${a.kind}"><img src="${a.thumb}" alt=""></span>`
+    : `<span class="thumb file">📄<small>${esc(a.label)}</small></span>`).join('')}</div>`;
+}
+
+function drawPending() {
+  const row = root && root.querySelector('[data-attach-row]');
+  if (!row) return;
+  row.innerHTML = pending.map((a, i) => a.loading
+    ? '<span class="thumb loading"><span class="spinner"></span></span>'
+    : `<span class="thumb ${a.kind}">${a.thumb ? `<img src="${a.thumb}" alt="">` : '📄'}<button data-rm="${i}" aria-label="Убрать">✕</button></span>`).join('');
+  row.classList.toggle('show', pending.length > 0);
+  row.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => { pending.splice(+b.dataset.rm, 1); drawPending(); }));
+}
+
+async function attach() {
+  const files = await Media.pickFiles();
+  for (const f of files.slice(0, 6 - pending.length)) {
+    const slot = { loading: true };
+    pending.push(slot); drawPending();
+    try {
+      Object.assign(slot, await Media.prepare(f), { loading: false });
+    } catch (e) {
+      pending.splice(pending.indexOf(slot), 1);
+      toast(e.message, 4000);
+    }
+    drawPending();
+  }
+}
+
 function actionsHtml(m) {
   if (!m.actions || !m.actions.length) return '';
   const last = state.chat.filter((x) => x.actions && x.actions.length).pop() === m;
@@ -91,7 +130,13 @@ function actionsHtml(m) {
 
 // Диалог с Gemini: модель может вызывать функции приложения, мы их выполняем и возвращаем результат
 async function ask(history, contextText) {
-  const contents = history.slice(-30).map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
+  const contents = history.slice(-30).map((m) => {
+    const parts = [];
+    if (mediaParts.has(m.ts)) parts.push(...mediaParts.get(m.ts));
+    else if (m.media && m.media.length) parts.push({ text: `[Ранее были вложения: ${m.media.map((a) => a.label).join(', ')} — сейчас они недоступны]` });
+    parts.push({ text: m.text });
+    return { role: m.role, parts };
+  });
   const actions = [];
   const tag = Date.now();
   let snapped = false;
@@ -117,9 +162,20 @@ async function ask(history, contextText) {
 
 async function send(text) {
   text = (text || '').trim();
-  if (!text || busy) return;
+  if (busy) return;
+  if (pending.some((a) => a.loading)) return toast('Подождите, файл ещё обрабатывается');
+  if (!text && !pending.length) return;
   if (!G.hasKey()) return toast('Добавьте ключ Gemini в «Ещё» → «Настройки»', 3500);
-  state.chat.push({ role: 'user', text, ts: Date.now() });
+  const files = pending;
+  const size = files.reduce((a, f) => a + f.parts.reduce((b, p) => b + (p.inline_data ? p.inline_data.data.length : 0), 0), 0);
+  if (size > 18 * 1024 * 1024) return toast('Вложения слишком большие для одного сообщения — отправьте по одному', 4000);
+  const ts = Date.now();
+  if (files.length) mediaParts.set(ts, files.flatMap((f) => f.parts));
+  state.chat.push({
+    role: 'user', text: text || 'Посмотри вложение.', ts,
+    media: files.length ? files.map((f) => ({ kind: f.kind, label: f.label, thumb: f.thumb })) : undefined,
+  });
+  pending = [];
   busy = true; save(); render();
   try {
     const r = await ask(state.chat, state.settings.shareContext ? contextText() : '');
@@ -127,6 +183,8 @@ async function send(text) {
     if (r.actions.length) Agent.markAfter(r.tag);
   } catch (e) {
     state.chat.pop();
+    pending = files;                // вложения возвращаем, чтобы можно было отправить ещё раз
+    mediaParts.delete(ts);
     toast(e.message, 4000);
     busy = false; save(); render();
     root.querySelector('[data-input]').value = text;
