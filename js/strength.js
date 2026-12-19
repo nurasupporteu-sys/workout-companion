@@ -4,6 +4,7 @@ import { BASE_EXERCISES, MUSCLE_GROUPS } from './exercises.js';
 import { $, esc, uid, todayKey, prettyDate, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast, vibrate, fmtDuration } from './util.js';
 import * as Timer from './timer.js';
 import { loadProgram, programLoaded } from './program.js';
+import { enableReorder, moveItem, mergeItem } from './reorder.js';
 
 let root = null;
 let tick = null;
@@ -141,10 +142,8 @@ function editTemplate(id) {
       <div class="tpl-ex-list">${t.exercises.map((e, i) => {
         const inSS = e.ss && ((t.exercises[i - 1] || {}).ss === e.ss || (t.exercises[i + 1] || {}).ss === e.ss);
         return `<div class="tpl-ex ${inSS ? 'ss' : ''}" data-i="${i}">
-          <div class="tpl-ex-head"><b>${esc(exById(e.exId).name)}</b>
+          <div class="tpl-ex-head"><span class="grip" aria-hidden="true"></span><b>${esc(exById(e.exId).name)}</b>${inSS ? '<span class="ss-badge">суперсет</span>' : ''}
             <span class="tpl-ex-actions">
-              <button class="icon-btn sm" data-up="${i}" aria-label="Выше">↑</button>
-              <button class="icon-btn sm" data-down="${i}" aria-label="Ниже">↓</button>
               <button class="icon-btn sm" data-rm="${i}" aria-label="Удалить">✕</button>
             </span></div>
           <div class="grid3">
@@ -159,6 +158,7 @@ function editTemplate(id) {
       <button class="btn ghost block" data-add>+ Упражнение</button>
       <button class="btn primary block" data-save>Сохранить</button>
       ${orig ? '<button class="btn danger-text block" data-del>Удалить шаблон</button>' : ''}
+      <p class="muted small">Порядок: зажмите упражнение и перетащите. Суперсет: перетащите упражнение поверх другого, а чтобы убрать из суперсета — вытащите его из группы.</p>
       <p class="muted small">В суперсете отдых указывается после каждого упражнения (0 — сразу к следующему). Между упражнениями — ${state.settings.restBetween} с (меняется в настройках).</p>`;
     s.el.querySelector('[data-name]').addEventListener('input', (ev) => (t.name = ev.target.value));
     s.el.querySelector('[data-tnote]').addEventListener('input', (ev) => (t.note = ev.target.value));
@@ -179,14 +179,11 @@ function editTemplate(id) {
       }
       draw();
     }));
-    const move = (i, d) => {
-      const j = i + d;
-      if (j < 0 || j >= t.exercises.length) return;
-      [t.exercises[i], t.exercises[j]] = [t.exercises[j], t.exercises[i]];
-      draw();
-    };
-    s.el.querySelectorAll('[data-up]').forEach((b) => b.addEventListener('click', () => move(+b.dataset.up, -1)));
-    s.el.querySelectorAll('[data-down]').forEach((b) => b.addEventListener('click', () => move(+b.dataset.down, 1)));
+    enableReorder(s.el.querySelector('.tpl-ex-list'), {
+      item: '.tpl-ex', scroller: s.el,
+      onMove: (from, to) => { moveItem(t.exercises, from, to); draw(); },
+      onMerge: (from, onto) => { mergeItem(t.exercises, from, onto); toast('Объединено в суперсет'); draw(); },
+    });
     s.el.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => { t.exercises.splice(+b.dataset.rm, 1); draw(); }));
     s.el.querySelector('[data-add]').addEventListener('click', () => pickExercise((ex) => {
       t.exercises.push({ exId: ex.id, sets: 3, reps: '8-10', rest: 90, note: '', ss: null });
@@ -261,7 +258,16 @@ function restAfter(w, i) {
 }
 
 function renderActive() {
+  clearInterval(tick);
   const w = state.activeWorkout;
+  if (!root._reorder) {
+    root._reorder = true;
+    enableReorder(root, {
+      item: '.wex',
+      onMove: (from, to) => { const a = state.activeWorkout; if (!a) return; moveItem(a.exercises, from, to); save(); renderActive(); },
+      onMerge: (from, onto) => { const a = state.activeWorkout; if (!a) return; mergeItem(a.exercises, from, onto); save(); toast('Объединено в суперсет'); renderActive(); },
+    });
+  }
   root.innerHTML = `
     <header class="top">
       <h1 class="grow">${esc(w.name)}</h1>
@@ -275,6 +281,7 @@ function renderActive() {
       const ssPos = g.length > 1 ? `<span class="ss-badge">Суперсет ${g.indexOf(i) + 1}/${g.length}</span>` : '';
       return `<section class="card wex ${g.length > 1 ? 'ss' : ''} ${g.length > 1 && i !== g[0] ? 'ss-cont' : ''}" data-ex="${i}">
         <div class="wex-head">
+          <span class="grip" aria-hidden="true"></span>
           <button class="wex-name" data-info="${i}">${esc(ex.name)}</button>${ssPos}
           <button class="icon-btn sm" data-exmenu="${i}" aria-label="Меню">⋯</button>
         </div>
