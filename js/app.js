@@ -19,11 +19,31 @@ const TABS = {
 
 let current = null;
 
+// Стеклянная капсула под активной вкладкой: переезжает к выбранной с пружинкой
+function movePill(instant) {
+  const bar = document.querySelector('.tabbar'), pill = bar.querySelector('.tab-pill'), on = bar.querySelector('button.on');
+  if (!on) return;
+  if (instant) pill.style.transition = 'none';
+  pill.style.width = on.offsetWidth + 'px';
+  pill.style.transform = `translateX(${on.offsetLeft}px)`;
+  if (instant) { void pill.offsetWidth; pill.style.transition = ''; }
+}
+window.addEventListener('resize', () => movePill(true));
+
 function show(tab) {
   if (!TABS[tab]) tab = 'food';
+  const order = Object.keys(TABS), dir = current ? Math.sign(order.indexOf(tab) - order.indexOf(current)) : 0;
   current = tab;
   document.querySelectorAll('.view').forEach((v) => (v.hidden = v.dataset.view !== tab));
   document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  movePill(!dir);
+  if (dir) {
+    // экран въезжает со стороны выбранной вкладки
+    const v = document.querySelector(`.view[data-view="${tab}"]`);
+    v.classList.remove('enter-l', 'enter-r'); void v.offsetWidth;
+    v.classList.add(dir > 0 ? 'enter-r' : 'enter-l');
+    v.addEventListener('animationend', () => v.classList.remove('enter-l', 'enter-r'), { once: true });
+  }
   document.body.dataset.tab = tab;
   TABS[tab].render(document.querySelector(`.view[data-view="${tab}"]`));
   if (tab !== 'coach') window.scrollTo(0, 0);

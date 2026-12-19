@@ -74,8 +74,8 @@ const D = {
   'Загрузить мою программу': 'Load my program', 'Шаблон': 'Template', '+ Шаблон': '+ Template', 'Пустая тренировка': 'Empty workout',
   'История': 'History', 'Здесь появятся завершённые тренировки.': 'Finished workouts will appear here.',
   'Прогресс по упражнению': 'Exercise progress', 'Выбрать упражнение': 'Choose exercise', 'Программа загружена: 4 дня': 'Program loaded: 4 days',
-  'Гигасет': 'Giant set', 'Ультрасет': 'Ultra set', 'Мегасет': 'Mega set', 'Суперсет': 'Superset',
-  'гигасет': 'giant set', 'ультрасет': 'ultra set', 'мегасет': 'mega set', 'суперсет': 'superset',
+  'Гигасет': 'Gigaset', 'Ультрасет': 'Ultraset', 'Мегасет': 'Megaset', 'Суперсет': 'Superset',
+  'гигасет': 'gigaset', 'ультрасет': 'ultraset', 'мегасет': 'megaset', 'суперсет': 'superset',
   'В суперсете': 'In superset', 'Новый шаблон': 'New template', 'Напр. День 1 — Верх': 'E.g. Day 1 — Upper',
   'Заметка к дню (разминка, акценты)': 'Day note (warm-up, focus)', 'Убрать из суперсета': 'Remove from superset',
   'Суперсет с предыдущим': 'Superset with previous', 'Подходы': 'Sets', 'Повторы': 'Reps', 'Отдых, с': 'Rest, s',
@@ -174,6 +174,11 @@ const D = {
   // ---------- Группы мышц ----------
   'Грудь': 'Chest', 'Спина': 'Back', 'Ноги': 'Legs', 'Плечи': 'Shoulders', 'Бицепс': 'Biceps', 'Трицепс': 'Triceps', 'Предплечья': 'Forearms', 'Пресс': 'Abs',
 
+};
+
+// Названия продуктов, упражнений и программы на экране не переводятся (остаются как есть);
+// английские варианты нужны только для поиска по-английски.
+const NAMES = {
   // ---------- Упражнения ----------
   'Жим штанги лёжа': 'Barbell bench press', 'Жим штанги на наклонной скамье': 'Incline barbell bench press', 'Жим гантелей лёжа': 'Dumbbell bench press',
   'Жим гантелей на наклонной скамье': 'Incline dumbbell press', 'Разводка гантелей': 'Dumbbell fly', 'Сведение в кроссовере': 'Cable crossover',
@@ -277,7 +282,7 @@ export function tr(s) {
 }
 
 // Точный перевод названия (для поиска по-английски)
-export function trName(s) { return (isEn && D[s]) || ''; }
+export function trName(s) { return (isEn && NAMES[s]) || ''; }
 
 const ATTRS = ['placeholder', 'aria-label', 'title', 'alt'];
 const SKIP = '.msg, [data-notr], script, style';
