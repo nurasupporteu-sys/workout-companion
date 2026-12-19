@@ -271,18 +271,22 @@ i.ok { background: var(--ok); } i.under { background: var(--accent); } i.over { 
 .tpl-ex-head b { flex: 1; }
 .tpl-ex-actions { display: flex; gap: 4px; }
 /* Перетаскивание упражнений */
-.wex, .tpl-ex { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: transform .18s ease, box-shadow .18s ease, opacity .18s; }
+.wex, .tpl-ex { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: box-shadow .2s ease, scale .2s ease; }
 .wex input, .tpl-ex input { -webkit-user-select: text; user-select: text; }
 .grip { flex: none; width: 10px; height: 16px; margin-right: 2px; opacity: .45;
   background: radial-gradient(circle, currentColor 1.4px, transparent 1.6px) 0 0 / 5px 5.33px; }
-.arming { transform: scale(.985); }
-.lifted { position: relative; z-index: 60; transition: none !important; background: color-mix(in srgb, var(--bg0) 84%, #fff 16%) !important;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, .35), 0 0 0 2px var(--accent) !important; }
+.arming { scale: .985; transition: scale .35s ease; }
+.reordering .wex:not(.lifted), .reordering .tpl-ex:not(.lifted) { transition: transform .28s cubic-bezier(.22, .9, .3, 1); will-change: transform; }
 .reordering .wex > :not(.wex-head), .reordering .tpl-ex > :not(.tpl-ex-head) { display: none; }
 .reordering .wex { padding-top: 14px; padding-bottom: 14px; }
 .reordering .wex.ss-cont { margin-top: 0; }
-.drop-merge { box-shadow: 0 0 0 2.5px var(--accent), 0 0 24px color-mix(in srgb, var(--accent) 45%, transparent) !important; }
-.drop-merge .wex-head::after, .drop-merge .tpl-ex-head::after { content: '+ суперсет'; margin-left: auto; font-size: 12px; font-weight: 700; color: var(--accent); white-space: nowrap; }
+.lifted { position: relative; z-index: 60; scale: 1.03; will-change: transform; background: color-mix(in srgb, var(--bg0) 84%, #fff 16%) !important;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .35), 0 0 0 2px var(--accent) !important; }
+.settling { position: relative; z-index: 60; animation: settle .34s cubic-bezier(.22, .9, .3, 1); }
+@keyframes settle {
+  from { scale: 1.03; box-shadow: 0 18px 44px rgba(0, 0, 0, .35), 0 0 0 2px var(--accent); }
+  to { scale: 1; }
+}
 body:has(.reordering) { overscroll-behavior: none; }
 .wex.ss { box-shadow: var(--glass-shadow), inset 4px 0 0 var(--accent); }
 .wex.ss-cont { margin-top: -8px; }
