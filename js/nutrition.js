@@ -143,7 +143,7 @@ export function render(el) {
       const mp = list.reduce((a, e) => a + e.p, 0), mf = list.reduce((a, e) => a + e.f, 0), mc = list.reduce((a, e) => a + e.c, 0);
       const folded = !!(state.settings.mealsFolded || {})[k];
       return `<section class="card meal${folded ? ' folded' : ''}${list.length ? '' : ' empty'}" data-meal="${k}">
-        <div class="meal-head"><button class="meal-fold" data-fold="${k}" aria-expanded="${!folded}"><h2>${label}</h2>${list.length ? `<span class="fold-chev">${icon('chevR')}</span>` : ''}</button><span class="muted meal-sum">${list.length ? `<b>${r0(sum)} ккал</b><small>Б: ${r0(mp)} · Ж: ${r0(mf)} · У: ${r0(mc)}</small>` : ''}</span>
+        <div class="meal-head"><button class="meal-fold" data-fold="${k}" aria-expanded="${!folded}"><h2>${label}</h2>${list.length ? `<span class="fold-chev">${icon('chevR')}</span>` : ''}</button><span class="muted meal-sum">${list.length ? `<b>${r0(sum)} ккал</b><small>Б: <b class="mp">${r0(mp)}</b> · Ж: <b class="mf">${r0(mf)}</b> · У: <b class="mc">${r0(mc)}</b></small>` : ''}</span>
           <button class="add-btn" data-add="${k}" aria-label="Добавить в ${label}">+</button></div>
         <div class="meal-body"><div>
         ${list.map((e) => `<button class="entry" data-entry="${e.id}">
@@ -367,14 +367,15 @@ export function customFood({ data = {}, onSaved, title = 'Свой продук�
 
 // Фото этикетки -> проверка цифр -> граммы
 // Камера прямо в приложении: снимок этикетки → base64 JPEG (или null, если закрыли)
-function captureLabel() {
+// Камера прямо в приложении: этикетка (с рамкой) или фото еды. Возвращает JPEG base64 или null.
+function capturePhoto({ title = 'Фото этикетки', hint = 'Таблица КБЖУ целиком в рамке, без бликов', frame = true, max = 1600 } = {}) {
   return new Promise((resolve) => {
     let stream = null, done = false;
     const finish = (v) => { if (done) return; done = true; stream && stream.getTracks().forEach((t) => t.stop()); resolve(v); };
     const s = sheet(`
-      <h2>Фото этикетки</h2>
-      <div class="scanner label-cam"><video playsinline muted autoplay></video><div class="label-frame"></div><div class="cam-flash"></div></div>
-      <p class="muted small center" data-status>Таблица КБЖУ целиком в рамке, без бликов</p>
+      <h2>${title}</h2>
+      <div class="scanner label-cam"><video playsinline muted autoplay></video>${frame ? '<div class="label-frame"></div>' : ''}<div class="cam-flash"></div></div>
+      <p class="muted small center" data-status>${hint}</p>
       <div class="cam-bar">
         <button class="btn ghost sm" data-gallery>${icon('image')} Галерея</button>
         <button class="shutter" data-shot aria-label="Сделать снимок"></button>
@@ -385,12 +386,12 @@ function captureLabel() {
     s.el.querySelector('[data-gallery]').addEventListener('click', async () => {
       const file = await pickPhoto();
       if (!file) return;
-      const b64 = await fileToJpegBase64(file);
+      const b64 = await fileToJpegBase64(file, max);
       finish(b64); s.close();
     });
     s.el.querySelector('[data-shot]').addEventListener('click', () => {
       if (!stream || !video.videoWidth) return;
-      const k = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight));
+      const k = Math.min(1, max / Math.max(video.videoWidth, video.videoHeight));
       const c = document.createElement('canvas');
       c.width = Math.round(video.videoWidth * k); c.height = Math.round(video.videoHeight * k);
       c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
@@ -420,7 +421,7 @@ function captureLabel() {
 
 async function labelFlow(onPick, barcode) {
   if (!G.hasKey()) return toast('Сначала добавьте ключ Gemini в «Ещё» → «Настройки»', 3500);
-  const b64 = await captureLabel();
+  const b64 = await capturePhoto();
   if (!b64) return;
   const wait = sheet('<div class="loading"><div class="spinner"></div><p>Читаю этикетку…</p></div>');
   try {
@@ -565,10 +566,10 @@ function textFlow(meal) {
 
 export async function photoFlow(meal = 'lunch') {
   if (!G.hasKey()) return toast('Сначала добавьте ключ Gemini в «Ещё» → «Настройки»', 3500);
-  const file = await pickPhoto();
-  if (!file) return;
+  const b64 = await capturePhoto({ title: 'Фото еды', hint: 'Вся тарелка в кадре, лучше сверху и при хорошем свете', frame: false, max: 1024 });
+  if (!b64) return;
   day = todayKey();
-  runEstimate(meal, async () => G.estimatePhoto(await fileToJpegBase64(file, 1024)), true);
+  runEstimate(meal, async () => G.estimatePhoto(b64), true);
 }
 
 async function runEstimate(meal, fn, chooseMeal) {
