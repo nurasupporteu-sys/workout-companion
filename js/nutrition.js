@@ -278,9 +278,11 @@ function askAmount(meal, food, g) {
 
 // ---------- Добавление ----------
 // Универсальный выбор продукта (используется и для рецептов)
-export function pickFood({ title, onPick, allowTools = true, meal }) {
+export function pickFood({ title, onPick, allowTools = true, meal, quickAdd }) {
+  let added = 0, addedKcal = 0;
   const s = sheet(`
     <h2>${esc(title)}</h2>
+    <div class="qa-sum" data-qasum hidden><span data-qatext></span><button class="btn primary sm" data-close>Готово</button></div>
     <input class="search" data-q type="search" placeholder="Поиск продукта" autocomplete="off">
     ${allowTools ? `<div class="tools">
       <button class="tool" data-tool="label"><span class="mi" style="--c:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8.5 9h7M8.5 12h7M8.5 15h4"/></svg></span>Фото этикетки</button>
@@ -288,19 +290,33 @@ export function pickFood({ title, onPick, allowTools = true, meal }) {
       <button class="tool" data-tool="custom"><span class="mi" style="--c:#34c759"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5.5l3 3L9 18H6v-3z"/><path d="M13.5 7.5l3 3"/></svg></span>Свой продукт</button>
       <button class="tool" data-tool="text"><span class="mi" style="--c:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5l1.6 4.4L18 10.5l-4.4 1.6L12 16.5l-1.6-4.4L6 10.5l4.4-1.6z"/><path d="M18 15.5v3.5M16.25 17.25h3.5"/></svg></span>Описать</button>
     </div>` : ''}
-    <div data-list class="food-list"></div>`, { tall: true });
+    <div data-list class="food-list"></div>`, { tall: true, onClose: () => added && quickAdd && quickAdd.done && quickAdd.done() });
   const list = s.el.querySelector('[data-list]');
   const q = s.el.querySelector('[data-q]');
+  const expand = compactSheet(s.el, list);
+  q.addEventListener('focus', expand);
+  q.addEventListener('input', expand, { once: true });
   const row = (f, g) => `<button class="food-row" data-id="${esc(f.id)}" ${g ? `data-lastg="${g}"` : ''}>
       <span class="fr-name">${esc(f.name)}${f.src === 'recipe' ? ' <em class="tag">рецепт</em>' : f.src !== 'base' ? ' <em class="tag">моё</em>' : ''}</span>
       <span class="fr-meta">${r0(f.kcal)} ккал · Б: ${fmt1(f.p)} Ж: ${fmt1(f.f)} У: ${fmt1(f.c)}${g ? ` · было ${r0(g)} г` : ''}</span>
     </button>`;
+  // Недавний продукт с кнопкой «+»: добавляет прошлую порцию сразу, не закрывая меню
+  const qaRow = (f, g) => {
+    const v = calc(f, g);
+    return `<div class="food-row has-qa">
+      <button class="fr-main" data-id="${esc(f.id)}" data-lastg="${g}">
+        <span class="fr-name">${esc(f.name)}${f.src === 'recipe' ? ' <em class="tag">рецепт</em>' : ''}<em class="qa-count" hidden></em></span>
+        <span class="fr-meta">${r0(g)} г · ${r0(v.kcal)} ккал · Б: ${fmt1(v.p)} Ж: ${fmt1(v.f)} У: ${fmt1(v.c)}</span>
+      </button>
+      <button class="qa-btn" data-qa="${esc(f.id)}" data-g="${g}" aria-label="Добавить ${r0(g)} г">${icon('plus', 'qa-plus')}${icon('check', 'qa-check')}</button>
+    </div>`;
+  };
   const draw = () => {
     const text = q.value.trim();
     if (!text) {
       const rec = recentFoods();
       const mine = Object.values(state.foods).filter((f) => !rec.some((r) => r.food.id === f.id)).slice(0, 30);
-      list.innerHTML = (rec.length ? `<h3>Недавние</h3>${rec.map((r) => row(r.food, r.lastG)).join('')}` : '') +
+      list.innerHTML = (rec.length ? `<h3>Недавние${quickAdd ? '<small>«+» — добавить прошлую порцию</small>' : ''}</h3>${rec.map((r) => (quickAdd ? qaRow(r.food, r.lastG) : row(r.food, r.lastG))).join('')}` : '') +
         (mine.length ? `<h3>Мои продукты</h3>${mine.map((f) => row(f)).join('')}` : '') +
         (!rec.length && !mine.length ? '<p class="muted center">Начните вводить название. В базе есть основные продукты; чего нет — сфоткайте этикетку.</p>' : '');
     } else {
@@ -311,6 +327,23 @@ export function pickFood({ title, onPick, allowTools = true, meal }) {
     }
   };
   list.addEventListener('click', (ev) => {
+    const qa = ev.target.closest('[data-qa]');
+    if (qa) {
+      const f = foodById(qa.dataset.qa), g = num(qa.dataset.g);
+      if (!f || !quickAdd) return;
+      quickAdd.add(f, g);
+      vibrate(12);
+      added++; addedKcal += calc(f, g).kcal;
+      const rowEl = qa.closest('.has-qa'), cnt = rowEl.querySelector('.qa-count');
+      cnt.hidden = false; cnt.textContent = '×' + (+(cnt.dataset.n || 0) + 1); cnt.dataset.n = +(cnt.dataset.n || 0) + 1;
+      qa.classList.remove('pop'); rowEl.classList.remove('flash'); void qa.offsetWidth;
+      qa.classList.add('pop', 'ok'); rowEl.classList.add('flash');
+      clearTimeout(qa._t); qa._t = setTimeout(() => qa.classList.remove('ok'), 900);
+      const sum = s.el.querySelector('[data-qasum]');
+      sum.hidden = false;
+      s.el.querySelector('[data-qatext]').textContent = `Добавлено: ${added} · ${r0(addedKcal)} ккал`;
+      return;
+    }
     const b = ev.target.closest('[data-id]');
     if (!b) return;
     let f = foodById(b.dataset.id);
@@ -328,7 +361,36 @@ export function pickFood({ title, onPick, allowTools = true, meal }) {
 }
 
 function openAdd(meal) {
-  pickFood({ title: 'Добавить: ' + mealName(meal), meal, onPick: (f, g) => askAmount(meal, f, g) });
+  pickFood({
+    title: 'Добавить: ' + mealName(meal), meal, onPick: (f, g) => askAmount(meal, f, g),
+    quickAdd: { add: (f, g) => { addEntry(meal, f, g); render(); }, done: () => toast('Добавлено в «' + mealName(meal) + '»') },
+  });
+}
+
+// Шторка сначала невысокая (заголовок, поиск, кнопки); при поиске или свайпе вверх плавно растёт на весь экран
+function compactSheet(body, list) {
+  const sh = body.closest('.sheet');
+  let compact = true;
+  sh.classList.add('compact');
+  const pad = parseFloat(getComputedStyle(body).paddingBottom) || 20;
+  sh.style.height = Math.round(list.offsetTop + pad + 4) + 'px';
+  const expand = () => {
+    if (!compact) return;
+    compact = false;
+    const from = sh.offsetHeight;
+    sh.classList.remove('compact');
+    sh.style.height = '';
+    const to = sh.offsetHeight;
+    sh.style.height = from + 'px';
+    void sh.offsetHeight;
+    sh.classList.add('growing');
+    sh.style.height = to + 'px';
+    setTimeout(() => { sh.classList.remove('growing'); sh.style.height = ''; }, 560);
+  };
+  let y0 = null;
+  sh.addEventListener('touchstart', (e) => { y0 = compact ? e.touches[0].clientY : null; }, { passive: true });
+  sh.addEventListener('touchmove', (e) => { if (y0 != null && e.touches[0].clientY - y0 < -24) { y0 = null; expand(); } }, { passive: true });
+  return expand;
 }
 
 // Форма своего продукта (на 100 г)
