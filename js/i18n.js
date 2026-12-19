@@ -67,6 +67,18 @@ const D = {
   'в норме': 'on target', 'меньше нормы': 'under target', 'больше нормы': 'over target',
 
   // ---------- Силовые ----------
+  'Прогресс': 'Progress', 'Все': 'All', 'Другие': 'Other', 'Эта неделя': 'This week', 'Прошлая неделя': 'Last week',
+  'тренировка': 'workout', 'тренировки': 'workouts', 'тренировок': 'workouts', 'подход': 'set', 'подхода': 'sets', 'подходов': 'sets',
+  'рекорд': 'record', 'рекорда': 'records', 'рекордов': 'records', 'Подробнее': 'Details', 'Показать ещё': 'Show more',
+  'Нет тренировок с этим фильтром.': 'No workouts for this filter.', 'Прогресс появится после первой завершённой тренировки.': 'Progress will appear after your first finished workout.',
+  'тренировок за 30 дней': 'workouts in 30 days', 'тоннаж за 30 дней': 'volume in 30 days', 'за 30 дней': 'in 30 days',
+  'Новые рекорды': 'New records', 'Упражнения': 'Exercises', 'Найти упражнение': 'Find exercise',
+  'Линия — расчётный максимум на 1 повтор по каждой тренировке. Нажмите, чтобы открыть график.': 'Line — estimated one-rep max per workout. Tap to open the chart.',
+  'рекорд веса': 'weight record', 'лучший 1ПМ': 'best 1RM', '1ПМ': '1RM', 'Макс. вес': 'Max weight', 'Тоннаж': 'Volume',
+  'Расчётный максимум на 1 повтор (формула Эпли: вес × (1 + повторы/30)) — позволяет сравнивать подходы с разным числом повторов.': 'Estimated one-rep max (Epley: weight × (1 + reps/30)) — lets you compare sets with different reps.',
+  'Самый тяжёлый вес за тренировку.': 'Heaviest weight in the workout.', 'Тоннаж — сумма вес × повторы во всех подходах.': 'Volume — sum of weight × reps across all sets.',
+  'Последние тренировки': 'Recent workouts', 'Все повторы взяты — попробуйте': 'All reps hit — try', 'Цель — добрать до': 'Goal — reach',
+  'повт. с': 'reps with', '🏆 Новый рекорд:': '🏆 New record:',
   '(удалённое упражнение)': '(deleted exercise)', 'Другое': 'Other', 'Упражнение': 'Exercise', '+ Своё упражнение': '+ Custom exercise',
   'Своё упражнение': 'Custom exercise', 'Не найдено — добавьте своё.': 'Not found — add your own.', 'Новое упражнение': 'New exercise',
   'Группа мышц': 'Muscle group', 'Программа': 'Program', 'упр. ·': 'ex. ·',
@@ -293,7 +305,7 @@ const FOOD_NAMES = {
 };
 
 // Тексты, которые переводятся, только если занимают элемент целиком (буквы-сокращения)
-const EXACT = { 'О': 'F', 'Б': 'P', 'Ж': 'F', 'У': 'C', 'г': 'g', 'с': 's', 'т': 't' };
+const EXACT = { 'О': 'F', 'о': 'f', 'Б': 'P', 'Ж': 'F', 'У': 'C', 'г': 'g', 'с': 's', 'т': 't' };
 
 // Тексты, которые на экране остаются как есть: названия продуктов, дни программы и заметки.
 // Они идут в словарь как «перевод в самих себя», чтобы отдельные слова внутри не переводились.

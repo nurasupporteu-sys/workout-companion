@@ -3,7 +3,7 @@ import { state, save } from './store.js';
 import { icon } from './icons.js';
 import { trName } from './i18n.js';
 import { BASE_EXERCISES, MUSCLE_GROUPS } from './exercises.js';
-import { $, esc, uid, todayKey, prettyDate, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast, vibrate, fmtDuration } from './util.js';
+import { $, esc, uid, todayKey, parseKey, shiftKey, prettyDate, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast, vibrate, fmtDuration, segPill } from './util.js';
 import * as Timer from './timer.js';
 import { loadProgram, programLoaded } from './program.js';
 import { enableReorder, moveItem, normalizeSS } from './reorder.js';
@@ -77,6 +77,30 @@ function lastResult(exId, beforeTs = Infinity) {
   }
   return null;
 }
+// Лучший расчётный 1ПМ по упражнению до этой тренировки
+function bestBefore(exId, beforeTs) {
+  let best = 0;
+  for (const w of finished()) if (w.start < beforeTs) for (const e of w.exercises) if (e.exId === exId) for (const s of e.sets) best = Math.max(best, e1rm(s.kg, s.reps));
+  return best;
+}
+// «Прошлый раз» + подсказка, что делать сегодня
+function prevBlock(e, prev) {
+  const top = Math.max(...String(e.plan.reps || '').split(/[^\d]+/).filter(Boolean).map(Number), 0);
+  const maxKg = Math.max(...prev.sets.map((s) => s.kg));
+  const heavy = prev.sets.filter((s) => s.kg === maxKg);
+  let tip = '';
+  if (maxKg > 0) {
+    const allHit = top ? heavy.every((s) => s.reps >= top) : false;
+    const anyFail = heavy.some((s) => s.fail);
+    if (allHit && !anyFail) tip = `${icon('up')} Все повторы взяты — попробуйте <b>${fmt1(maxKg + (maxKg >= 20 ? 2.5 : 1))} кг</b>`;
+    else if (top) tip = `Цель — добрать до ${top} повт. с ${fmt1(maxKg)} кг`;
+  }
+  return `<div class="prev-box">
+    <div class="prev-head"><span>Прошлый раз</span><span class="muted">${prettyDate(prev.date)}</span></div>
+    <div class="prev-sets">${prev.sets.map((s) => `<span class="pset">${setStr(s)}</span>`).join('')}</div>
+    ${tip ? `<p class="prev-tip">${tip}</p>` : ''}
+  </div>`;
+}
 const e1rm = (kg, reps) => (reps <= 1 ? kg : kg * (1 + reps / 30)); // формула Эпли
 const setStr = (s) => `${fmt1(s.kg)}×${s.reps}${s.fail ? '<sup>о</sup>' : ''}`;
 
@@ -87,13 +111,81 @@ function workoutVolume(w) {
 // ---------- Экран ----------
 const TODAY_WD = () => ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'][new Date().getDay()];
 
+let homeView = 'list';      // 'list' — тренировки, 'progress' — прогресс
+let histFilter = 'all';     // 'all' или id шаблона
+let weeksShown = 6;
+const openW = new Set();    // раскрытые карточки истории
+
 export function render(el) {
   root = el || root;
   clearInterval(tick);
   if (state.activeWorkout) return renderActive();
-  const hist = finished();
   root.innerHTML = `
     <header class="top"><h1>Силовые</h1></header>
+    <div class="seg gym-seg" data-gymview>
+      <button data-v="list" class="${homeView === 'list' ? 'on' : ''}">Тренировки</button>
+      <button data-v="progress" class="${homeView === 'progress' ? 'on' : ''}">Прогресс</button>
+    </div>
+    <div data-home>${homeView === 'list' ? listHtml() : progressHtml()}</div>`;
+  segPill(root);
+  root.querySelector('[data-gymview]').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-v]');
+    if (!b || b.dataset.v === homeView) return;
+    homeView = b.dataset.v;
+    root.querySelectorAll('[data-gymview] button').forEach((x) => x.classList.toggle('on', x === b));
+    const home = root.querySelector('[data-home]');
+    home.innerHTML = homeView === 'list' ? listHtml() : progressHtml();
+    home.classList.remove('home-in'); void home.offsetWidth; home.classList.add('home-in');
+    bindHome();
+  });
+  bindHome();
+}
+
+function bindHome() {
+  const on = (sel, fn) => root.querySelectorAll(sel).forEach((b) => b.addEventListener('click', () => fn(b)));
+  if (homeView === 'progress') {
+    on('[data-pex]', (b) => showProgress(b.dataset.pex));
+    on('[data-pickex]', () => pickExercise((ex) => showProgress(ex.id)));
+    return;
+  }
+  on('[data-newtpl]', () => editTemplate());
+  on('[data-loadprog]', () => { loadProgram(); toast('Программа загружена: 4 дня'); render(); });
+  on('[data-empty]', () => startWorkout(null));
+  on('[data-start]', (b) => startWorkout(b.dataset.start));
+  on('[data-edit]', (b) => editTemplate(b.dataset.edit));
+  segPill(root.querySelector('[data-hist]') || root);
+  const chips = root.querySelector('[data-filter]');
+  chips && chips.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-f]');
+    if (!b || b.dataset.f === histFilter) return;
+    histFilter = b.dataset.f; weeksShown = 6;
+    chips.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    b.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    const body = root.querySelector('[data-weeks]');
+    body.innerHTML = weeksHtml();
+    body.classList.remove('home-in'); void body.offsetWidth; body.classList.add('home-in');
+    bindWeeks();
+  });
+  bindWeeks();
+}
+function redrawHistory() {
+  const body = root.querySelector('[data-weeks]');
+  if (body) { body.innerHTML = weeksHtml(); bindWeeks(); }
+}
+function bindWeeks() {
+  root.querySelectorAll('[data-wt]').forEach((b) => b.addEventListener('click', () => {
+    const card = b.closest('.hw');
+    const open = !card.classList.contains('open');
+    card.classList.toggle('open', open);
+    open ? openW.add(card.dataset.id) : openW.delete(card.dataset.id);
+  }));
+  root.querySelectorAll('[data-w]').forEach((b) => b.addEventListener('click', () => showWorkout(b.dataset.w)));
+  root.querySelectorAll('[data-more-weeks]').forEach((b) => b.addEventListener('click', () => { weeksShown += 6; redrawHistory(); }));
+}
+
+// ---------- Вкладка «Тренировки»: программа + история по неделям ----------
+function listHtml() {
+  return `
     <section class="card">
       <h2>Программа</h2>
       ${state.templates.length ? state.templates.map((t) => `
@@ -108,27 +200,180 @@ export function render(el) {
         <button class="btn ghost" data-empty>Пустая тренировка</button>
       </div>
     </section>
-    <section class="card">
-      <h2>История</h2>
-      ${hist.length ? hist.slice(0, 30).map((w) => `
-        <button class="entry" data-w="${w.id}">
-          <span class="entry-name">${esc(w.name)}<small>${prettyDate(todayKey(new Date(w.start)))}</small></span>
-          <span class="entry-g">${fmtDuration((w.end - w.start) / 1000)}</span>
-          <span class="entry-k">${fmt1(workoutVolume(w) / 1000)} т</span>
-        </button>`).join('') : '<p class="muted">Здесь появятся завершённые тренировки.</p>'}
-    </section>
-    <section class="card">
-      <h2>Прогресс по упражнению</h2>
-      <button class="btn ghost block" data-progress>Выбрать упражнение</button>
+    <section data-hist>
+      <h2 class="hist-title">История</h2>
+      ${filterChips()}
+      <div data-weeks>${weeksHtml()}</div>
     </section>`;
-  root.querySelector('[data-newtpl]').addEventListener('click', () => editTemplate());
-  const lp = root.querySelector('[data-loadprog]');
-  lp && lp.addEventListener('click', () => { loadProgram(); toast('Программа загружена: 4 дня'); render(); });
-  root.querySelector('[data-empty]').addEventListener('click', () => startWorkout(null));
-  root.querySelector('[data-progress]').addEventListener('click', () => pickExercise((ex) => showProgress(ex.id)));
-  root.querySelectorAll('[data-start]').forEach((b) => b.addEventListener('click', () => startWorkout(b.dataset.start)));
-  root.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => editTemplate(b.dataset.edit)));
-  root.querySelectorAll('[data-w]').forEach((b) => b.addEventListener('click', () => showWorkout(b.dataset.w)));
+}
+
+// Фильтр: «Все» + дни программы, которые встречаются в истории
+function filterChips() {
+  const hist = finished();
+  if (!hist.length) return '';
+  const ids = new Set(hist.map((w) => tplKey(w)));
+  const opts = [['all', 'Все']];
+  for (const t of state.templates) if (ids.has(t.id)) opts.push([t.id, t.name]);
+  if (ids.has('other')) opts.push(['other', 'Другие']);
+  if (opts.length < 3) return '';
+  if (!opts.some(([k]) => k === histFilter)) histFilter = 'all';
+  return `<div class="seg chips" data-filter>${opts.map(([k, n]) => `<button data-f="${esc(k)}" class="${k === histFilter ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>`;
+}
+function tplKey(w) {
+  return w.templateId && state.templates.some((t) => t.id === w.templateId) ? w.templateId : 'other';
+}
+
+const MONTHS_G = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+function mondayOf(ts) {
+  const d = new Date(ts); d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return todayKey(d);
+}
+function weekLabel(mon) {
+  const cur = mondayOf(Date.now());
+  if (mon === cur) return 'Эта неделя';
+  if (mon === shiftKey(cur, -7)) return 'Прошлая неделя';
+  const a = parseKey(mon), b = parseKey(shiftKey(mon, 6));
+  return a.getMonth() === b.getMonth()
+    ? `${a.getDate()}–${b.getDate()} ${MONTHS_G[b.getMonth()]}`
+    : `${a.getDate()} ${MONTHS_G[a.getMonth()]} – ${b.getDate()} ${MONTHS_G[b.getMonth()]}`;
+}
+function plural(n, one, few, many) {
+  const m10 = n % 10, m100 = n % 100;
+  return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
+}
+const tons = (kg) => `${fmt1(kg / 1000)} т`;
+function hoursMin(sec) {
+  const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+  return h ? `${h} ч ${m} мин` : `${m} мин`;
+}
+
+// Предыдущая тренировка того же дня программы — для сравнения тоннажа
+function prevSame(w) {
+  const k = tplKey(w);
+  if (k === 'other') return null;
+  return finished().find((x) => x.start < w.start && x.templateId === w.templateId) || null;
+}
+
+function weeksHtml() {
+  const all = finished();
+  if (!all.length) return '<section class="card"><p class="muted">Здесь появятся завершённые тренировки.</p></section>';
+  const hist = all.filter((w) => histFilter === 'all' || tplKey(w) === histFilter);
+  const weeks = [];
+  for (const w of hist) {
+    const m = mondayOf(w.start);
+    if (!weeks.length || weeks[weeks.length - 1].mon !== m) weeks.push({ mon: m, ws: [] });
+    weeks[weeks.length - 1].ws.push(w);
+  }
+  const perWeek = Math.max(1, state.templates.length);
+  const html = weeks.slice(0, weeksShown).map(({ mon, ws }) => {
+    const vol = ws.reduce((a, w) => a + workoutVolume(w), 0);
+    const dur = ws.reduce((a, w) => a + (w.end - w.start) / 1000, 0);
+    const isCur = mon === mondayOf(Date.now());
+    const count = histFilter === 'all' && isCur && state.templates.length
+      ? `${ws.length} из ${perWeek}`
+      : `${ws.length} ${plural(ws.length, 'тренировка', 'тренировки', 'тренировок')}`;
+    return `<section class="card hweek">
+      <div class="hweek-head"><h3>${weekLabel(mon)}</h3><span class="muted small">${count} · ${tons(vol)} · ${hoursMin(dur)}</span></div>
+      ${isCur && histFilter === 'all' && state.templates.length ? `<div class="hweek-bar"><i style="width:${Math.min(100, (ws.length / perWeek) * 100)}%"></i></div>` : ''}
+      ${ws.map(workoutRow).join('')}
+    </section>`;
+  }).join('');
+  const more = weeks.length > weeksShown ? '<button class="btn ghost block" data-more-weeks>Показать ещё</button>' : '';
+  return (html || '<section class="card"><p class="muted">Нет тренировок с этим фильтром.</p></section>') + more;
+}
+
+function workoutRow(w) {
+  const vol = workoutVolume(w);
+  const p = prevSame(w);
+  let delta = '';
+  if (p) {
+    const pv = workoutVolume(p);
+    const d = pv ? Math.round(((vol - pv) / pv) * 100) : 0;
+    delta = d > 0 ? `<em class="delta up">↑ ${d}%</em>` : d < 0 ? `<em class="delta down">↓ ${-d}%</em>` : '<em class="delta">= 0%</em>';
+  }
+  const sets = w.exercises.reduce((a, e) => a + e.sets.length, 0);
+  const open = openW.has(w.id);
+  return `<div class="hw ${open ? 'open' : ''}" data-id="${w.id}">
+    <button class="hw-row" data-wt>
+      <span class="hw-name"><b>${esc(w.name)}</b><small>${prettyDate(todayKey(new Date(w.start)))} · ${fmtDuration((w.end - w.start) / 1000)} · ${sets} ${plural(sets, 'подход', 'подхода', 'подходов')}</small></span>
+      <span class="hw-vol"><b>${tons(vol)}</b>${delta}</span>
+      <span class="fold-chev">${icon('chevR')}</span>
+    </button>
+    <div class="hw-body"><div>
+      ${w.exercises.map((e) => `<div class="hist-ex"><b>${esc(exById(e.exId).name)}</b><span>${e.sets.map(setStr).join(', ')}</span></div>`).join('')}
+      <button class="btn ghost sm hw-more" data-w="${w.id}">Подробнее</button>
+    </div></div>
+  </div>`;
+}
+
+// ---------- Вкладка «Прогресс» ----------
+function exStats(exId) {
+  const pts = finished().slice().reverse().map((w) => {
+    const e = w.exercises.find((x) => x.exId === exId);
+    if (!e || !e.sets.length) return null;
+    const top = e.sets.reduce((a, s) => (e1rm(s.kg, s.reps) > e1rm(a.kg, a.reps) ? s : a));
+    return {
+      date: todayKey(new Date(w.start)), ts: w.start, sets: e.sets, top,
+      best: Math.max(...e.sets.map((s) => e1rm(s.kg, s.reps))),
+      max: Math.max(...e.sets.map((s) => s.kg)),
+      vol: e.sets.reduce((a, s) => a + s.kg * s.reps, 0),
+    };
+  }).filter(Boolean);
+  return pts;
+}
+
+function sparkline(vals) {
+  if (vals.length < 2) return '<svg class="spark" viewBox="0 0 80 28"></svg>';
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  const x = (i) => (i / (vals.length - 1)) * 76 + 2;
+  const y = (v) => 25 - ((v - lo) / (hi - lo || 1)) * 22;
+  const pts = vals.map((v, i) => `${r1(x(i))},${r1(y(v))}`).join(' ');
+  return `<svg class="spark" viewBox="0 0 80 28"><polyline points="${pts}"/><circle cx="${r1(x(vals.length - 1))}" cy="${r1(y(vals[vals.length - 1]))}" r="2.6"/></svg>`;
+}
+
+function progressHtml() {
+  const hist = finished();
+  if (!hist.length) return `<section class="card"><p class="muted">Прогресс появится после первой завершённой тренировки.</p></section>`;
+  const since = Date.now() - 30 * 864e5;
+  const last30 = hist.filter((w) => w.start >= since);
+  const ids = [];
+  for (const w of hist) for (const e of w.exercises) if (e.sets.length && !ids.includes(e.exId)) ids.push(e.exId);
+  const rows = ids.map((id) => ({ id, pts: exStats(id) })).filter((r) => r.pts.length);
+  // Рекорды за последние 30 дней — те, что побили всё, что было до них
+  const fresh = [];
+  for (const r of rows) {
+    let prevBest = 0;
+    for (const p of r.pts) {
+      if (p.ts >= since && prevBest && p.best > prevBest + 0.01) fresh.push({ id: r.id, p });
+      prevBest = Math.max(prevBest, p.best);
+    }
+  }
+  const prs = fresh.sort((a, b) => b.p.ts - a.p.ts).filter((x, i, arr) => arr.findIndex((y) => y.id === x.id) === i).slice(0, 5);
+  return `
+    <div class="stat-tiles">
+      <div class="stat-tile"><b>${last30.length}</b><span>тренировок за 30 дней</span></div>
+      <div class="stat-tile"><b>${tons(last30.reduce((a, w) => a + workoutVolume(w), 0))}</b><span>тоннаж за 30 дней</span></div>
+      <div class="stat-tile"><b>${prs.length}</b><span>${plural(prs.length, 'рекорд', 'рекорда', 'рекордов')} за 30 дней</span></div>
+    </div>
+    ${prs.length ? `<section class="card">
+      <h2 class="with-ico">${icon('trophy')} Новые рекорды</h2>
+      ${prs.map(({ id, p }) => `<button class="pr-row" data-pex="${esc(id)}"><span class="grow"><b>${esc(exById(id).name)}</b><small class="muted">${prettyDate(p.date)}</small></span><span class="pr-val">${fmt1(p.top.kg)} кг × ${p.top.reps}</span></button>`).join('')}
+    </section>` : ''}
+    <section class="card">
+      <h2>Упражнения</h2>
+      <p class="muted small">Линия — расчётный максимум на 1 повтор по каждой тренировке. Нажмите, чтобы открыть график.</p>
+      ${rows.map(({ id, pts }) => {
+        const first = pts[0].best, lastP = pts[pts.length - 1], d = lastP.best - first;
+        const best = pts.reduce((a, p) => (p.best > a.best ? p : a));
+        return `<button class="pex-row" data-pex="${esc(id)}">
+          <span class="pex-name"><b>${esc(exById(id).name)}</b><small class="muted">рекорд ${fmt1(best.top.kg)} кг × ${best.top.reps} · ${pts.length} ${plural(pts.length, 'тренировка', 'тренировки', 'тренировок')}</small></span>
+          ${sparkline(pts.slice(-12).map((p) => p.best))}
+          <span class="pex-d ${pts.length < 2 ? '' : d > 0.05 ? 'up' : d < -0.05 ? 'down' : ''}">${pts.length < 2 ? '—' : (d > 0 ? '+' : d < 0 ? '−' : '') + fmt1(Math.abs(d)) + ' кг'}</span>
+        </button>`;
+      }).join('')}
+      <button class="btn ghost block" data-pickex>Найти упражнение</button>
+    </section>`;
 }
 
 // ---------- Шаблоны ----------
@@ -325,11 +570,11 @@ function renderActive() {
           <button class="icon-btn sm" data-exmenu="${i}" aria-label="Меню">${icon('more')}</button>
         </div>
         <p class="muted small">${e.plan.reps ? `План: ${e.sets.length}×${esc(e.plan.reps)} · ` : ''}${e.plan.rest > 0 ? `отдых ${e.plan.rest} с` : 'без отдыха'}${e.plan.note ? ' · ' + esc(e.plan.note) : ''}</p>
-        ${prev ? `<p class="prev small">Прошлый раз ${shortDate(prev.date)}: ${prev.sets.map(setStr).join(', ')}</p>` : ''}
+        ${prev ? prevBlock(e, prev) : ''}
         <div class="sets">
           <div class="set-row head"><span>#</span><span>кг</span><span>повт</span><span>отказ</span><span></span></div>
           ${e.sets.map((s, j) => `
-            <div class="set-row ${s.done ? 'done' : ''}" data-set="${j}">
+            <div class="set-row ${s.done ? 'done' : ''} ${s.done && s.pr ? 'pr' : ''}" data-set="${j}">
               <span class="set-n">${j + 1}</span>
               <input data-f="kg" class="${s.kgAuto ? 'auto' : ''}" inputmode="decimal" value="${s.kg}" placeholder="${s.phKg}">
               <input data-f="reps" inputmode="numeric" value="${s.reps}" placeholder="${s.phReps}">
@@ -382,10 +627,15 @@ function renderActive() {
           if (s.reps === '' || num(s.reps) <= 0) return toast('Введите повторения');
           s.done = true;
           vibrate(30);
+          const rec = bestBefore(e.exId, w.start);
+          if (rec && e1rm(num(s.kg), num(s.reps)) > rec + 0.01 && !e.sets.some((t) => t !== s && t.done && e1rm(num(t.kg), num(t.reps)) >= e1rm(num(s.kg), num(s.reps)))) {
+            s.pr = true;
+            setTimeout(() => toast('🏆 Новый рекорд: ' + exById(e.exId).name), 50);
+          }
           const r = restAfter(w, i);
           if (r.sec > 0) Timer.start(r.sec, r.label); else toast(r.label);
         } else {
-          s.done = false;
+          s.done = false; s.pr = false;
         }
         save(); renderActive();
       });
@@ -503,28 +753,62 @@ function showWorkout(id) {
   });
 }
 
+let progMetric = 'best';
 function showProgress(exId) {
   const ex = exById(exId);
-  const pts = finished().slice().reverse().map((w) => {
-    const e = w.exercises.find((x) => x.exId === exId);
-    if (!e || !e.sets.length) return null;
-    return { date: todayKey(new Date(w.start)), best: Math.max(...e.sets.map((s) => e1rm(s.kg, s.reps))), max: Math.max(...e.sets.map((s) => s.kg)), sets: e.sets };
-  }).filter(Boolean);
-  let chart = '<p class="muted">Пока нет данных по этому упражнению.</p>';
-  if (pts.length) {
-    const W = 300, H = 120, lo = Math.min(...pts.map((p) => p.best)) * 0.95, hi = Math.max(...pts.map((p) => p.best)) * 1.02 || 1;
-    const x = (i) => (pts.length === 1 ? W / 2 : (i / (pts.length - 1)) * (W - 20) + 10);
-    const y = (v) => H - ((v - lo) / (hi - lo || 1)) * (H - 20) - 10;
-    chart = `<svg class="line-chart" viewBox="0 0 ${W} ${H + 16}">
-      <polyline points="${pts.map((p, i) => `${x(i)},${y(p.best)}`).join(' ')}"/>
-      ${pts.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.best)}" r="3.5"/>`).join('')}
-      <text x="4" y="${H + 14}">${shortDate(pts[0].date)}</text><text x="${W - 4}" y="${H + 14}" text-anchor="end">${shortDate(pts[pts.length - 1].date)}</text>
-    </svg>
-    <p class="muted small">Линия — расчётный 1ПМ (по формуле Эпли: вес × (1 + повторы/30)).</p>
-    <p>Рекорд веса: <b>${fmt1(Math.max(...pts.map((p) => p.max)))} кг</b> · лучший 1ПМ: <b>${fmt1(Math.max(...pts.map((p) => p.best)))} кг</b></p>
-    ${pts.slice(-8).reverse().map((p) => `<div class="hist-ex"><b>${shortDate(p.date)}</b><span>${p.sets.map(setStr).join(', ')}</span></div>`).join('')}`;
-  }
-  sheet(`<h2>${esc(ex.name)}</h2>${chart}`, { tall: true });
+  const pts = exStats(exId);
+  if (!pts.length) return sheet(`<h2>${esc(ex.name)}</h2><p class="muted">Пока нет данных по этому упражнению.</p>`, { tall: true });
+  const best = pts.reduce((a, p) => (p.best > a.best ? p : a));
+  const maxP = pts.reduce((a, p) => (p.max > a.max ? p : a));
+  const s = sheet(`<h2>${esc(ex.name)}</h2>
+    <div class="stat-tiles">
+      <div class="stat-tile"><b>${fmt1(maxP.max)} кг</b><span>рекорд веса · ${shortDate(maxP.date)}</span></div>
+      <div class="stat-tile"><b>${fmt1(best.best)} кг</b><span>лучший 1ПМ · ${shortDate(best.date)}</span></div>
+      <div class="stat-tile"><b>${pts.length}</b><span>${plural(pts.length, 'тренировка', 'тренировки', 'тренировок')}</span></div>
+    </div>
+    <div class="seg sm" data-metric>
+      <button data-m="best" class="${progMetric === 'best' ? 'on' : ''}">1ПМ</button>
+      <button data-m="max" class="${progMetric === 'max' ? 'on' : ''}">Макс. вес</button>
+      <button data-m="vol" class="${progMetric === 'vol' ? 'on' : ''}">Тоннаж</button>
+    </div>
+    <div data-chart>${bigChart(pts, progMetric)}</div>
+    <p class="muted small" data-note>${metricNote(progMetric)}</p>
+    <h3>Последние тренировки</h3>
+    ${pts.slice(-10).reverse().map((p) => `<div class="hist-ex"><b>${shortDate(p.date)}${p === best ? ` <span class="pr-ico">${icon('trophy')}</span>` : ''}</b><span>${p.sets.map(setStr).join(', ')}</span></div>`).join('')}`, { tall: true });
+  segPill(s.el);
+  s.el.querySelector('[data-metric]').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-m]');
+    if (!b) return;
+    progMetric = b.dataset.m;
+    s.el.querySelectorAll('[data-metric] button').forEach((x) => x.classList.toggle('on', x === b));
+    s.el.querySelector('[data-chart]').innerHTML = bigChart(pts, progMetric);
+    s.el.querySelector('[data-note]').textContent = metricNote(progMetric);
+  });
+}
+function metricNote(m) {
+  return m === 'best' ? 'Расчётный максимум на 1 повтор (формула Эпли: вес × (1 + повторы/30)) — позволяет сравнивать подходы с разным числом повторов.'
+    : m === 'max' ? 'Самый тяжёлый вес за тренировку.' : 'Тоннаж — сумма вес × повторы во всех подходах.';
+}
+function bigChart(pts, m) {
+  const vals = pts.map((p) => (m === 'vol' ? p.vol : m === 'max' ? p.max : p.best));
+  const W = 320, H = 150, L = 34, R = 10, T = 12, B = 22;
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi - lo < 1) { lo -= 5; hi += 5; }
+  const pad = (hi - lo) * 0.12; lo = Math.max(0, lo - pad); hi += pad;
+  const x = (i) => (pts.length === 1 ? (L + W - R) / 2 : L + (i / (pts.length - 1)) * (W - L - R));
+  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const fmtV = (v) => (m === 'vol' ? (v >= 1000 ? fmt1(v / 1000) + 'т' : r0(v)) : r0(v));
+  const grid = [0, 0.5, 1].map((f) => { const v = lo + (hi - lo) * f; return `<line x1="${L}" x2="${W - R}" y1="${r1(y(v))}" y2="${r1(y(v))}"/><text x="${L - 6}" y="${r1(y(v)) + 3}" text-anchor="end">${fmtV(v)}</text>`; }).join('');
+  const line = pts.map((p, i) => `${r1(x(i))},${r1(y(vals[i]))}`).join(' ');
+  const area = `${r1(x(0))},${H - B} ${line} ${r1(x(pts.length - 1))},${H - B}`;
+  const bi = vals.indexOf(Math.max(...vals));
+  return `<svg class="line-chart big" viewBox="0 0 ${W} ${H}">
+    <defs><linearGradient id="pcg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".28"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+    <g class="grid">${grid}</g>
+    ${pts.length > 1 ? `<polygon class="area" points="${area}"/><polyline points="${line}"/>` : ''}
+    ${pts.map((p, i) => `<circle cx="${r1(x(i))}" cy="${r1(y(vals[i]))}" r="${i === bi ? 5 : 3.2}" class="${i === bi ? 'best' : ''}"/>`).join('')}
+    <text x="${L}" y="${H - 6}">${shortDate(pts[0].date)}</text>${pts.length > 1 ? `<text x="${W - R}" y="${H - 6}" text-anchor="end">${shortDate(pts[pts.length - 1].date)}</text>` : ''}
+  </svg>`;
 }
 
 // Для Gemini: краткая сводка последних тренировок
