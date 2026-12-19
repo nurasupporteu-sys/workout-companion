@@ -1,6 +1,7 @@
 // Вкладка «Тренер»: чат с Gemini о технике и питании.
 import { state, save } from './store.js';
 import * as G from './gemini.js';
+import * as Agent from './agent.js';
 import { dayTotals } from './nutrition.js';
 import * as Strength from './strength.js';
 import * as Running from './running.js';
@@ -55,7 +56,7 @@ export function render(el) {
         <p class="muted">Спросите про технику, программу или питание. Например:</p>
         ${['Как правильно делать румынскую тягу?', 'Чем добрать 150 г белка за день?', 'Почему не растёт жим лёжа?'].map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}
       </div>`}
-      ${msgs.map((m) => `<div class="msg ${m.role}">${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : md(m.text)}</div>`).join('')}
+      ${msgs.map((m) => `<div class="msg ${m.role}">${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : md(m.text)}${actionsHtml(m)}</div>`).join('')}
       ${busy ? '<div class="msg model typing"><span></span><span></span><span></span></div>' : ''}
     </div>
     <div class="composer">
@@ -69,11 +70,51 @@ export function render(el) {
   root.querySelector('[data-send]').addEventListener('click', () => send(input.value));
   root.querySelector('[data-ctx]').addEventListener('change', (e) => { state.settings.shareContext = e.target.checked; save(); });
   root.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => send(b.dataset.q)));
+  root.querySelectorAll('[data-undo]').forEach((b) => b.addEventListener('click', async () => {
+    const m = state.chat.find((x) => String(x.ts) === b.dataset.undo);
+    if (!m || !(await confirmSheet('Отменить все изменения из этого ответа?', 'Отменить изменения'))) return;
+    if (Agent.undo(m.ts)) { m.undone = true; save(); toast('Изменения отменены'); }
+    else toast('Отменить нельзя: после этого данные менялись вручную', 3500);
+    render();
+  }));
   const clr = root.querySelector('[data-clear]');
   clr && clr.addEventListener('click', async () => {
     if (await confirmSheet('Очистить историю чата?', 'Очистить')) { state.chat = []; save(); render(); }
   });
   requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
+}
+
+function actionsHtml(m) {
+  if (!m.actions || !m.actions.length) return '';
+  const last = state.chat.filter((x) => x.actions && x.actions.length).pop() === m;
+  return `<div class="actions">${m.actions.map((a) => `<div>${esc(a)}</div>`).join('')}
+    ${m.undone ? '<p class="undone">Изменения отменены</p>' : last && Agent.canUndo(m.ts) ? `<button class="undo" data-undo="${m.ts}">↶ Отменить</button>` : ''}</div>`;
+}
+
+// Диалог с Gemini: модель может вызывать функции приложения, мы их выполняем и возвращаем результат
+async function ask(history, contextText) {
+  const contents = history.slice(-30).map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
+  const actions = [];
+  const tag = Date.now();
+  let snapped = false;
+  for (let step = 0; step < 8; step++) {
+    const content = await G.generateWithTools({ system: Agent.systemPrompt(contextText), contents, tools: Agent.TOOLS, temperature: 0.4 });
+    contents.push(content); // ответ модели целиком, вместе с подписями мыслей
+    const calls = content.parts.filter((p) => p.functionCall);
+    if (!calls.length) {
+      const text = content.parts.filter((p) => p.text && !p.thought).map((p) => p.text).join('').trim();
+      return { text: text || (actions.length ? 'Готово.' : '…'), actions, tag };
+    }
+    const responses = [];
+    for (const { functionCall: fc } of calls) {
+      if (Agent.isMutating(fc.name) && !snapped) { Agent.snapshot(tag); snapped = true; }
+      const out = Agent.runTool(fc.name, fc.args);
+      if (out.actions) actions.push(...out.actions);
+      responses.push({ functionResponse: { name: fc.name, ...(fc.id ? { id: fc.id } : {}), response: out.result } });
+    }
+    contents.push({ role: 'user', parts: responses });
+  }
+  return { text: 'Сделал, что успел. Проверьте результат.', actions, tag };
 }
 
 async function send(text) {
@@ -83,10 +124,11 @@ async function send(text) {
   state.chat.push({ role: 'user', text, ts: Date.now() });
   busy = true; save(); render();
   try {
-    const answer = await G.chat(state.chat, state.settings.shareContext ? contextText() : '');
-    state.chat.push({ role: 'model', text: answer, ts: Date.now() });
+    const r = await ask(state.chat, state.settings.shareContext ? contextText() : '');
+    state.chat.push({ role: 'model', text: r.text, ts: r.tag, actions: r.actions.length ? r.actions : undefined });
+    if (r.actions.length) Agent.markAfter(r.tag);
   } catch (e) {
-    state.chat.pop();               // вопрос не потерялся бы — возвращаем его в поле
+    state.chat.pop();
     toast(e.message, 4000);
     busy = false; save(); render();
     root.querySelector('[data-input]').value = text;

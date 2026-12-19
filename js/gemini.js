@@ -75,6 +75,24 @@ function textOf(data) {
   return t;
 }
 
+// Сырой запрос с инструментами (function calling) — возвращает content первого кандидата
+export async function generateWithTools({ system, contents, tools, temperature }) {
+  const body = {
+    contents,
+    tools: [{ functionDeclarations: tools }],
+    toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
+    generationConfig: temperature !== undefined ? { temperature } : {},
+  };
+  if (system) body.systemInstruction = { parts: [{ text: system }] };
+  const data = await call(`/models/${await model()}:generateContent`, body);
+  const content = data?.candidates?.[0]?.content;
+  if (!content || !content.parts) {
+    const reason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason;
+    throw new Error('Gemini не дал ответа' + (reason ? ` (${reason})` : ''));
+  }
+  return content;
+}
+
 export async function generate({ system, contents, json = false, temperature }) {
   const body = { contents };
   if (system) body.systemInstruction = { parts: [{ text: system }] };

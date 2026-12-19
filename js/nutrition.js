@@ -31,19 +31,22 @@ export function dayTotals(key) {
   }
   return t;
 }
-function addEntry(meal, food, g, extra = {}) {
+export function addEntryOn(dateKey, meal, food, g, extra = {}) {
   const v = calc(food, g);
-  (state.diary[day] ||= []).push({
-    id: uid(), meal, foodId: food.id, name: food.name, g, ...v, ...extra,
-  });
+  const e = { id: uid(), meal, foodId: food.id, name: food.name, g, ...v, t: Date.now(), ...extra };
+  (state.diary[dateKey] ||= []).push(e);
   save();
+  return e;
+}
+function addEntry(meal, food, g, extra = {}) {
+  return addEntryOn(day, meal, food, g, extra);
 }
 
 // ---------- Продукты ----------
 export function allFoods() {
   return [...Object.values(state.foods), ...BASE_FOODS];
 }
-function foodById(id) {
+export function foodById(id) {
   return state.foods[id] || BASE_FOODS.find((f) => f.id === id);
 }
 export function saveFood(data) {
@@ -61,7 +64,7 @@ export function saveFood(data) {
   return food;
 }
 const norm = (s) => s.toLowerCase().replace(/ё/g, 'е').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-function searchFoods(q) {
+export function searchFoods(q) {
   const words = norm(q).split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   const scored = [];

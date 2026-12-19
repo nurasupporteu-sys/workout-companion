@@ -114,7 +114,61 @@ export function sheet(html, { onClose, tall } = {}) {
   };
   wrap.querySelector('.sheet-bg').addEventListener('click', close);
   wrap.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
+  swipeToClose(wrap, close);
   return { el: wrap.querySelector('.sheet-body'), close };
+}
+
+// Свайп вниз закрывает шторку. Тянуть можно за «ручку» сверху
+// или за любое место, если содержимое прокручено до самого верха.
+function swipeToClose(wrap, close) {
+  const sh = wrap.querySelector('.sheet');
+  const body = wrap.querySelector('.sheet-body');
+  const bg = wrap.querySelector('.sheet-bg');
+  let y0 = 0, t0 = 0, dy = 0, fromGrab = false, canDrag = false, dragging = false;
+
+  sh.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) return;
+    y0 = e.touches[0].clientY; t0 = Date.now(); dy = 0; dragging = false;
+    fromGrab = !!e.target.closest('.sheet-grab');
+    // в поле ввода или в видео сканера свайп не перехватываем
+    canDrag = fromGrab || (body.scrollTop <= 0 && !e.target.closest('textarea, video, select'));
+  }, { passive: true });
+
+  sh.addEventListener('touchmove', (e) => {
+    if (!canDrag) return;
+    dy = e.touches[0].clientY - y0;
+    if (!dragging) {
+      if (dy > 8 && (fromGrab || body.scrollTop <= 0)) {
+        dragging = true;
+        sh.classList.add('dragging');
+        document.activeElement && document.activeElement.blur && document.activeElement.blur();
+      } else if (dy < -4 && !fromGrab) {
+        canDrag = false; // пользователь прокручивает содержимое вверх
+        return;
+      } else return;
+    }
+    e.preventDefault();
+    const d = Math.max(0, dy - 8);
+    sh.style.transform = `translateY(${d}px)`;
+    bg.style.opacity = String(Math.max(0, 1 - d / 500));
+  }, { passive: false });
+
+  const end = () => {
+    if (!dragging) return;
+    dragging = false;
+    sh.classList.remove('dragging');
+    const v = dy / Math.max(1, Date.now() - t0); // пикселей в мс
+    if (dy > 130 || (v > 0.55 && dy > 40)) {
+      sh.style.transform = 'translateY(110%)';
+      bg.style.opacity = '0';
+      close();
+    } else {
+      sh.style.transform = '';
+      bg.style.opacity = '';
+    }
+  };
+  sh.addEventListener('touchend', end);
+  sh.addEventListener('touchcancel', end);
 }
 
 export function confirmSheet(text, okText = 'Удалить') {

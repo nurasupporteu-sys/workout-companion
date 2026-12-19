@@ -66,6 +66,16 @@ export function render(el) {
       : '—';
   };
   root.querySelectorAll('[data-time],[data-pace],[data-dist]').forEach((i) => i.addEventListener('input', upd));
+  // Время и темп: пробел (или запятая/точка с цифровой клавиатуры iOS) сразу превращается в «:»
+  root.querySelectorAll('[data-time],[data-pace]').forEach((i) => i.addEventListener('input', () => {
+    const pos = i.selectionStart;
+    const v = i.value.replace(/[\s,.;/\-]/g, ':').replace(/[^\d:]/g, '').replace(/:{2,}/g, ':').replace(/^:/, '');
+    if (v !== i.value) {
+      i.value = v;
+      try { i.setSelectionRange(pos, pos); } catch {}
+      upd();
+    }
+  }));
   root.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { mode = b.dataset.mode; render(); }));
   $('[data-save]').addEventListener('click', () => {
     const r = compute();

@@ -272,7 +272,7 @@ function renderActive() {
           ${e.sets.map((s, j) => `
             <div class="set-row ${s.done ? 'done' : ''}" data-set="${j}">
               <span class="set-n">${j + 1}</span>
-              <input data-f="kg" inputmode="decimal" value="${s.kg}" placeholder="${s.phKg}">
+              <input data-f="kg" class="${s.kgAuto ? 'auto' : ''}" inputmode="decimal" value="${s.kg}" placeholder="${s.phKg}">
               <input data-f="reps" inputmode="numeric" value="${s.reps}" placeholder="${s.phReps}">
               <button class="fail ${s.fail ? 'on' : ''}" data-fail aria-label="Отказ">О</button>
               <button class="tick" data-done aria-label="Подход сделан">✓</button>
@@ -297,7 +297,22 @@ function renderActive() {
     const i = +card.dataset.ex, e = w.exercises[i];
     card.querySelectorAll('[data-set]').forEach((row) => {
       const s = e.sets[+row.dataset.set];
-      row.querySelectorAll('[data-f]').forEach((inp) => inp.addEventListener('input', () => { s[inp.dataset.f] = inp.value; save(); }));
+      row.querySelectorAll('[data-f]').forEach((inp) => inp.addEventListener('input', () => {
+        s[inp.dataset.f] = inp.value;
+        if (inp.dataset.f === 'kg') {
+          s.kgAuto = false;
+          inp.classList.remove('auto');
+          // Вес переносится во все следующие несделанные подходы, которые вы не меняли вручную
+          const j = +row.dataset.set;
+          e.sets.forEach((t, k) => {
+            if (k <= j || t.done || (t.kg !== '' && !t.kgAuto)) return;
+            t.kg = inp.value; t.kgAuto = inp.value !== '';
+            const other = card.querySelector(`[data-set="${k}"] [data-f="kg"]`);
+            if (other) { other.value = inp.value; other.classList.toggle('auto', t.kgAuto); }
+          });
+        }
+        save();
+      }));
       row.querySelector('[data-fail]').addEventListener('click', (ev) => {
         s.fail = !s.fail; ev.currentTarget.classList.toggle('on', s.fail); save();
       });
@@ -319,7 +334,7 @@ function renderActive() {
   });
   root.querySelectorAll('[data-addset]').forEach((b) => b.addEventListener('click', () => {
     const e = w.exercises[+b.dataset.addset], last = e.sets[e.sets.length - 1];
-    e.sets.push({ kg: last ? last.kg : '', reps: '', fail: false, done: false, phKg: last ? last.kg || last.phKg : '', phReps: last ? last.reps || last.phReps : '' });
+    e.sets.push({ kg: last ? last.kg : '', kgAuto: !!(last && last.kg !== ''), reps: '', fail: false, done: false, phKg: last ? last.kg || last.phKg : '', phReps: last ? last.reps || last.phReps : '' });
     save(); renderActive();
   }));
   root.querySelectorAll('[data-rmset]').forEach((b) => b.addEventListener('click', () => {

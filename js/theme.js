@@ -7,6 +7,6 @@ export function applyTheme() {
   const dark = t === 'dark' || (t === 'system' && mq.matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = dark ? '#0f1115' : '#f4f5f7';
+  if (meta) meta.content = dark ? '#07080c' : '#eef1f8';
 }
 mq.addEventListener('change', applyTheme);

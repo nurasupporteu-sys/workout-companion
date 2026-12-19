@@ -1,0 +1,364 @@
+// Инструменты, которыми Тренер (Gemini) может пользоваться в приложении:
+// читать дневник, записывать еду, раскладывать её по приёмам пищи, записывать бег и вес,
+// создавать шаблоны тренировок из программы, менять цели.
+import { state, save, saveNow } from './store.js';
+import { MEALS, addEntryOn, calc, foodById, searchFoods, saveFood, dayTotals } from './nutrition.js';
+import { allExercises, exById } from './strength.js';
+import { MUSCLE_GROUPS } from './exercises.js';
+import { uid, todayKey, num, r0, r1, parseDuration, parsePace, fmtDuration, fmtPace } from './util.js';
+
+const MEAL_KEYS = MEALS.map((m) => m[0]);
+const mealName = (k) => (MEALS.find((m) => m[0] === k) || [, k])[1];
+const S = (description, extra = {}) => ({ type: 'STRING', description, ...extra });
+const N = (description) => ({ type: 'NUMBER', description });
+const DATE = S('Дата в формате YYYY-MM-DD. Если не указана — сегодня.');
+const MEAL = S('Приём пищи', { enum: MEAL_KEYS });
+
+export const TOOLS = [
+  {
+    name: 'get_diary',
+    description: 'Дневник питания за день: записи (id, приём пищи, продукт, граммы, КБЖУ, время добавления), итоги и цели.',
+    parameters: { type: 'OBJECT', properties: { date: DATE } },
+  },
+  {
+    name: 'search_foods',
+    description: 'Поиск продукта в базе приложения (встроенная база + продукты пользователя). Возвращает food_id и КБЖУ на 100 г.',
+    parameters: { type: 'OBJECT', properties: { query: S('Название продукта (по-русски, украински или чешски)') }, required: ['query'] },
+  },
+  {
+    name: 'add_food_entries',
+    description: 'Записать съеденное в дневник. Если продукт найден через search_foods — передай food_id. Иначе укажи name и КБЖУ на 100 г (своя оценка).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        date: DATE,
+        entries: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              meal: MEAL,
+              food_id: S('id из search_foods'),
+              name: S('Название, если нет food_id'),
+              grams: N('Сколько граммов съедено'),
+              kcal_per100: N('Ккал на 100 г, если нет food_id'),
+              protein_per100: N('Белки на 100 г'),
+              fat_per100: N('Жиры на 100 г'),
+              carbs_per100: N('Углеводы на 100 г'),
+            },
+            required: ['meal', 'grams'],
+          },
+        },
+      },
+      required: ['entries'],
+    },
+  },
+  {
+    name: 'update_diary_entries',
+    description: 'Изменить записи дневника: перенести в другой приём пищи, изменить граммы или перенести на другую дату. entry_id берётся из get_diary.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        date: DATE,
+        changes: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: { entry_id: S('id записи'), meal: MEAL, grams: N('Новые граммы'), new_date: S('Новая дата YYYY-MM-DD') },
+            required: ['entry_id'],
+          },
+        },
+      },
+      required: ['changes'],
+    },
+  },
+  {
+    name: 'delete_diary_entries',
+    description: 'Удалить записи из дневника по их id (из get_diary).',
+    parameters: { type: 'OBJECT', properties: { date: DATE, entry_ids: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['entry_ids'] },
+  },
+  {
+    name: 'save_food_product',
+    description: 'Сохранить продукт в базу пользователя (КБЖУ на 100 г), чтобы потом находить поиском.',
+    parameters: {
+      type: 'OBJECT',
+      properties: { name: S('Название'), kcal: N('Ккал на 100 г'), protein: N('Белки на 100 г'), fat: N('Жиры на 100 г'), carbs: N('Углеводы на 100 г') },
+      required: ['name', 'kcal', 'protein', 'fat', 'carbs'],
+    },
+  },
+  {
+    name: 'log_weight',
+    description: 'Записать вес тела.',
+    parameters: { type: 'OBJECT', properties: { kg: N('Вес в кг'), date: DATE }, required: ['kg'] },
+  },
+  {
+    name: 'log_run',
+    description: 'Записать пробежку. Нужно время и либо темп, либо дистанция — остальное посчитается.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        date: DATE, time: S('Длительность: минуты ("20") или "мм:сс" / "ч:мм:сс"'),
+        pace: S('Темп мин/км, "4:30"'), distance_km: N('Дистанция, км'), note: S('Заметка'),
+      },
+      required: ['time'],
+    },
+  },
+  {
+    name: 'get_training',
+    description: 'Шаблоны тренировок (программа), последние силовые тренировки и пробежки.',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
+  {
+    name: 'create_workout_template',
+    description: 'Создать шаблон тренировки (день программы). Упражнения подбираются по названию из справочника, новых — создаются. Если шаблон с таким названием есть — он заменяется.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        name: S('Название, напр. "День 1 — Верх"'),
+        exercises: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              exercise: S('Название упражнения по-русски'),
+              muscle_group: S('Группа мышц', { enum: MUSCLE_GROUPS }),
+              sets: { type: 'INTEGER', description: 'Подходов' },
+              reps: S('Повторы, напр. "8-10"'),
+              rest_sec: { type: 'INTEGER', description: 'Отдых между подходами, сек' },
+              superset_with_previous: { type: 'BOOLEAN', description: 'В суперсете с предыдущим упражнением' },
+              note: S('Заметка'),
+            },
+            required: ['exercise', 'sets'],
+          },
+        },
+      },
+      required: ['name', 'exercises'],
+    },
+  },
+  {
+    name: 'set_goals',
+    description: 'Изменить дневные цели по калориям и БЖУ.',
+    parameters: { type: 'OBJECT', properties: { kcal: N('Ккал'), protein: N('Белки, г'), fat: N('Жиры, г'), carbs: N('Углеводы, г') } },
+  },
+];
+
+const READ_ONLY = new Set(['get_diary', 'search_foods', 'get_training']);
+export const isMutating = (name) => !READ_ONLY.has(name);
+
+const validDate = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : todayKey());
+const hhmm = (t) => (t ? new Date(t).toTimeString().slice(0, 5) : null);
+const per100 = (f) => ({ kcal: r0(f.kcal), p: r1(f.p), f: r1(f.f), c: r1(f.c) });
+const norm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').trim();
+
+// Каждая функция возвращает { result, actions[] } — actions показываются под ответом в чате
+const HANDLERS = {
+  get_diary({ date }) {
+    const d = validDate(date);
+    const t = dayTotals(d), p = state.profile;
+    return {
+      result: {
+        date: d,
+        goal: { kcal: p.kcal, protein: p.p, fat: p.f, carbs: p.c },
+        totals: { kcal: r0(t.kcal), protein: r0(t.p), fat: r0(t.f), carbs: r0(t.c) },
+        entries: (state.diary[d] || []).map((e) => ({
+          entry_id: e.id, meal: e.meal, name: e.name, grams: r1(e.g), kcal: r0(e.kcal),
+          protein: r1(e.p), fat: r1(e.f), carbs: r1(e.c), added_at: hhmm(e.t), approximate: !!e.approx,
+        })),
+      },
+    };
+  },
+
+  search_foods({ query }) {
+    return { result: { foods: searchFoods(query || '').slice(0, 8).map((f) => ({ food_id: f.id, name: f.name, per100g: per100(f), own: f.src !== 'base' })) } };
+  },
+
+  add_food_entries({ date, entries }) {
+    const d = validDate(date), actions = [], added = [];
+    for (const it of entries || []) {
+      const g = num(it.grams);
+      const meal = MEAL_KEYS.includes(it.meal) ? it.meal : 'snack';
+      if (g <= 0) continue;
+      let food = it.food_id ? foodById(it.food_id) : null, approx = false;
+      if (!food) {
+        if (!it.name || it.kcal_per100 == null) continue;
+        food = { id: 'ai', name: it.name, kcal: num(it.kcal_per100), p: num(it.protein_per100), f: num(it.fat_per100), c: num(it.carbs_per100) };
+        approx = true;
+      }
+      const e = addEntryOn(d, meal, food, g, approx ? { approx: true } : {});
+      added.push({ entry_id: e.id, name: e.name, grams: g, kcal: r0(e.kcal) });
+      actions.push(`${mealName(meal)}: ${e.name}, ${r0(g)} г — ${r0(e.kcal)} ккал${approx ? ' (≈)' : ''}`);
+    }
+    return { result: { added, day_totals_kcal: r0(dayTotals(d).kcal) }, actions };
+  },
+
+  update_diary_entries({ date, changes }) {
+    const d = validDate(date), actions = [], errors = [];
+    for (const ch of changes || []) {
+      const list = state.diary[d] || [];
+      const e = list.find((x) => x.id === ch.entry_id);
+      if (!e) { errors.push(`нет записи ${ch.entry_id}`); continue; }
+      const parts = [];
+      if (ch.meal && MEAL_KEYS.includes(ch.meal) && ch.meal !== e.meal) { parts.push(`→ ${mealName(ch.meal)}`); e.meal = ch.meal; }
+      if (ch.grams && num(ch.grams) > 0 && num(ch.grams) !== e.g) {
+        const k = num(ch.grams) / e.g;
+        e.kcal *= k; e.p *= k; e.f *= k; e.c *= k; e.g = num(ch.grams);
+        parts.push(`${r0(e.g)} г`);
+      }
+      if (ch.new_date && /^\d{4}-\d{2}-\d{2}$/.test(ch.new_date) && ch.new_date !== d) {
+        state.diary[d] = list.filter((x) => x !== e);
+        (state.diary[ch.new_date] ||= []).push(e);
+        parts.push(`→ ${ch.new_date}`);
+      }
+      if (parts.length) actions.push(`${e.name}: ${parts.join(', ')}`);
+    }
+    save();
+    return { result: { ok: true, changed: actions.length, errors }, actions };
+  },
+
+  delete_diary_entries({ date, entry_ids }) {
+    const d = validDate(date), ids = new Set(entry_ids || []);
+    const list = state.diary[d] || [];
+    const gone = list.filter((e) => ids.has(e.id));
+    state.diary[d] = list.filter((e) => !ids.has(e.id));
+    save();
+    return { result: { deleted: gone.length }, actions: gone.map((e) => `Удалено: ${e.name}, ${r0(e.g)} г`) };
+  },
+
+  save_food_product({ name, kcal, protein, fat, carbs }) {
+    const existing = Object.values(state.foods).find((f) => norm(f.name) === norm(name));
+    const f = saveFood({ id: existing && existing.id, name, kcal, p: protein, f: fat, c: carbs, src: 'user' });
+    return { result: { food_id: f.id }, actions: [`Продукт в базе: ${f.name} (${r0(f.kcal)} ккал/100 г)`] };
+  },
+
+  log_weight({ kg, date }) {
+    const d = validDate(date), w = num(kg);
+    if (w < 30 || w > 300) return { result: { error: 'неправдоподобный вес' } };
+    state.weights = state.weights.filter((x) => x.date !== d).concat({ date: d, kg: r1(w) });
+    const latest = [...state.weights].sort((a, b) => a.date.localeCompare(b.date)).pop();
+    state.profile.weight = latest.kg;
+    save();
+    return { result: { ok: true }, actions: [`Вес ${d}: ${r1(w)} кг`] };
+  },
+
+  log_run({ date, time, pace, distance_km, note }) {
+    const t = parseDuration(time);
+    let p = pace ? parsePace(pace) : 0, dist = num(distance_km);
+    if (t <= 0 || (!p && !dist)) return { result: { error: 'нужно время и темп или дистанция' } };
+    if (p) dist = t / p; else p = t / dist;
+    const run = { id: uid(), date: validDate(date), mode: pace ? 'pace' : 'dist', timeSec: t, paceSec: p, distKm: Math.round(dist * 100) / 100, note: note || '' };
+    state.runs.push(run);
+    save();
+    return { result: { distance_km: run.distKm, pace: fmtPace(p) }, actions: [`Пробежка ${run.date}: ${run.distKm} км за ${fmtDuration(t)}, темп ${fmtPace(p)}`] };
+  },
+
+  get_training() {
+    const ws = state.workouts.filter((w) => w.end).sort((a, b) => b.start - a.start).slice(0, 6);
+    return {
+      result: {
+        templates: state.templates.map((t) => ({
+          name: t.name,
+          exercises: t.exercises.map((e) => ({ exercise: exById(e.exId).name, sets: e.sets, reps: e.reps, rest_sec: e.rest, superset_group: e.ss || null })),
+        })),
+        recent_workouts: ws.map((w) => ({
+          date: todayKey(new Date(w.start)), name: w.name,
+          exercises: w.exercises.map((e) => ({ exercise: exById(e.exId).name, sets: e.sets.map((s) => `${s.kg}x${s.reps}${s.fail ? ' (отказ)' : ''}`) })),
+        })),
+        recent_runs: [...state.runs].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6)
+          .map((r) => ({ date: r.date, km: r.distKm, time: fmtDuration(r.timeSec), pace: fmtPace(r.paceSec) })),
+      },
+    };
+  },
+
+  create_workout_template({ name, exercises }) {
+    const created = [];
+    const list = (exercises || []).map((it) => {
+      let ex = allExercises().find((e) => norm(e.name) === norm(it.exercise)) ||
+        allExercises().find((e) => norm(e.name).includes(norm(it.exercise)) || norm(it.exercise).includes(norm(e.name)));
+      if (!ex) {
+        ex = { id: 'ux:' + uid(), name: String(it.exercise).trim(), group: MUSCLE_GROUPS.includes(it.muscle_group) ? it.muscle_group : 'Другое', src: 'user' };
+        state.exercises[ex.id] = ex;
+        created.push(ex.name);
+      }
+      return { exId: ex.id, sets: Math.max(1, r0(num(it.sets)) || 3), reps: String(it.reps || ''), rest: r0(num(it.rest_sec)) || 90, note: it.note || '', ss: null, _ssPrev: !!it.superset_with_previous };
+    });
+    list.forEach((e, i) => {
+      if (e._ssPrev && i > 0) { list[i - 1].ss ||= uid(); e.ss = list[i - 1].ss; }
+      delete e._ssPrev;
+    });
+    const existing = state.templates.find((t) => norm(t.name) === norm(name));
+    if (existing) existing.exercises = list;
+    else state.templates.push({ id: uid(), name: String(name).trim(), exercises: list });
+    save();
+    const actions = [`Шаблон «${name}»: ${list.length} упр.${existing ? ' (обновлён)' : ''}`];
+    if (created.length) actions.push(`Новые упражнения: ${created.join(', ')}`);
+    return { result: { ok: true, exercises: list.length, new_exercises: created }, actions };
+  },
+
+  set_goals({ kcal, protein, fat, carbs }) {
+    const p = state.profile;
+    if (kcal) p.kcal = r0(num(kcal));
+    if (protein) p.p = r0(num(protein));
+    if (fat) p.f = r0(num(fat));
+    if (carbs) p.c = r0(num(carbs));
+    save();
+    return { result: { ok: true }, actions: [`Цели: ${p.kcal} ккал, Б ${p.p} / Ж ${p.f} / У ${p.c}`] };
+  },
+};
+
+export function runTool(name, args) {
+  const h = HANDLERS[name];
+  if (!h) return { result: { error: 'неизвестная функция ' + name } };
+  try {
+    return h(args || {});
+  } catch (e) {
+    return { result: { error: e.message } };
+  }
+}
+
+// ---------- Отмена последнего действия Тренера ----------
+const UNDO_KEY = 'wc-coach-undo';
+const SLICES = ['diary', 'foods', 'weights', 'runs', 'templates', 'exercises', 'profile'];
+
+export function snapshot(tag) {
+  const snap = {};
+  for (const k of SLICES) snap[k] = state[k];
+  try { localStorage.setItem(UNDO_KEY, JSON.stringify({ tag, snap })); } catch {}
+}
+const current = () => JSON.stringify(SLICES.map((k) => state[k]));
+// Запоминаем состояние сразу после действий Тренера: если потом данные менялись вручную,
+// отмена откажется, чтобы не стереть ваши изменения
+export function markAfter(tag) {
+  try {
+    const data = JSON.parse(localStorage.getItem(UNDO_KEY) || 'null');
+    if (data && data.tag === tag) { data.after = current(); localStorage.setItem(UNDO_KEY, JSON.stringify(data)); }
+  } catch {}
+}
+export function canUndo(tag) {
+  try { return JSON.parse(localStorage.getItem(UNDO_KEY) || 'null')?.tag === tag; } catch { return false; }
+}
+export function undo(tag) {
+  const data = JSON.parse(localStorage.getItem(UNDO_KEY) || 'null');
+  if (!data || data.tag !== tag) return false;
+  if (data.after && data.after !== current()) return false;
+  for (const k of SLICES) state[k] = data.snap[k];
+  localStorage.removeItem(UNDO_KEY);
+  saveNow();
+  return true;
+}
+
+export function systemPrompt(contextText) {
+  const now = new Date();
+  const wd = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'][now.getDay()];
+  return `Ты — персональный тренер и нутрициолог внутри приложения Workout Companion. Отвечай по-русски, коротко и по делу, списками где уместно.
+Сейчас ${todayKey(now)} (${wd}), ${now.toTimeString().slice(0, 5)}.
+
+Ты можешь не только советовать, но и работать с данными приложения через функции:
+- Когда пользователь просит записать еду: найди продукт через search_foods и запиши через add_food_entries с food_id. Если в базе нет — оцени КБЖУ на 100 г сам и передай name и *_per100. Граммы не указаны — возьми типичную порцию и скажи об этом.
+- Приёмы пищи: breakfast — завтрак, lunch — обед, dinner — ужин, snack — перекус. Если приём не назван — выбери по времени суток.
+- Чтобы переложить записи по приёмам (например, всё записано в завтрак), сначала вызови get_diary, затем update_diary_entries. Учитывай added_at (время добавления) и тип еды. Если неясно — спроси.
+- Программу тренировок, которую присылает пользователь, заноси через create_workout_template — по одному шаблону на день. Отдых в секундах, суперсеты через superset_with_previous.
+- Бег — log_run, вес — log_weight, цели — set_goals.
+- Никогда не выдумывай entry_id и food_id — бери их из ответов функций.
+- После действий кратко перечисли, что сделано (пользователь видит список действий и может их отменить).
+Если вопрос про боль или травму — советуй обратиться к врачу.${contextText ? '\n\nКратко о пользователе:\n' + contextText : ''}`;
+}
