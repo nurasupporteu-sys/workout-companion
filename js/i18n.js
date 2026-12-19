@@ -38,7 +38,7 @@ const D = {
   'Описать': 'Describe', 'рецепт': 'recipe', 'моё': 'mine', 'было': 'was', 'Недавние': 'Recent', 'Мои продукты': 'My foods',
   'Начните вводить название. В базе есть основные продукты; чего нет — сфоткайте этикетку.': 'Start typing a name. The base has common foods; for anything else, snap the label.',
   'В базе не нашлось.': 'Not found in the base.', 'Искать «': 'Search «', 'в Open Food Facts': 'in Open Food Facts',
-  'Добавлено:': 'Added:', '«+» — добавить прошлую порцию': '“+” — add the last portion', 'Добавлено в': 'Added to', 'Добавить': 'Add',
+  'Добавлено:': 'Added:', '«+» — отметить, затем добавить всё разом': '“+” — mark, then add all at once', 'Отметить': 'Mark', 'Убрать отметку': 'Unmark', 'Отметки сброшены': 'Selection discarded', 'Добавить': 'Add', 'Добавлено в': 'Added to', 'Добавить': 'Add',
   'Добавить:': 'Add:', 'Напр. Protein jogurt Pilos': 'E.g. Protein jogurt Pilos', 'Значения на 100 г': 'Values per 100 g',
   'Сохранить продукт': 'Save food', 'Проверьте цифры: по БЖУ выходит ≈': 'Check the numbers: macros give ≈',
   'ккал, а указано': 'kcal, but you entered', 'Введите название': 'Enter a name', 'Введите КБЖУ': 'Enter kcal and macros',
