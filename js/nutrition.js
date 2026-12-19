@@ -138,11 +138,13 @@ export function render(el) {
     ${MEALS.map(([k, label]) => {
       const list = entries.filter((e) => e.meal === k);
       const sum = list.reduce((a, e) => a + e.kcal, 0);
+      const mp = list.reduce((a, e) => a + e.p, 0), mf = list.reduce((a, e) => a + e.f, 0), mc = list.reduce((a, e) => a + e.c, 0);
       return `<section class="card meal">
-        <div class="meal-head"><h2>${label}</h2><span class="muted">${list.length ? r0(sum) + ' ккал' : ''}</span>
+        <div class="meal-head"><h2>${label}</h2><span class="muted meal-sum">${list.length ? `<b>${r0(sum)} ккал</b><small>Б ${r0(mp)} · Ж ${r0(mf)} · У ${r0(mc)}</small>` : ''}</span>
           <button class="add-btn" data-add="${k}" aria-label="Добавить в ${label}">+</button></div>
         ${list.map((e) => `<button class="entry" data-entry="${e.id}">
-            <span class="entry-name">${esc(e.name)}${e.approx ? ' <em class="tag">≈</em>' : ''}</span>
+            <span class="entry-name">${esc(e.name)}${e.approx ? ' <em class="tag">≈</em>' : ''}
+              <small class="entry-macros"><b class="mp">Б ${fmt1(e.p)}</b><b class="mf">Ж ${fmt1(e.f)}</b><b class="mc">У ${fmt1(e.c)}</b></small></span>
             <span class="entry-g">${r0(e.g)} г</span>
             <span class="entry-k">${r0(e.kcal)}</span>
           </button>`).join('')}

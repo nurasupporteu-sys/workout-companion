@@ -173,6 +173,12 @@ sup { font-size: 10px; color: var(--danger); }
 .meal .entry:first-of-type { margin-top: 8px; }
 .entry-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .entry-name small { display: block; color: var(--muted); font-size: 12px; }
+.entry-macros { display: flex !important; gap: 8px; margin-top: 2px; }
+.entry-macros b { font-weight: 600; font-size: 12px; font-variant-numeric: tabular-nums; }
+.entry-macros .mp { color: var(--p); } .entry-macros .mf { color: var(--f); } .entry-macros .mc { color: var(--c); }
+.meal-sum { text-align: right; line-height: 1.2; }
+.meal-sum b { display: block; font-weight: 600; font-size: 15px; }
+.meal-sum small { font-size: 12px; white-space: nowrap; }
 .entry-g { color: var(--muted); font-size: 14px; white-space: nowrap; }
 .entry-k { font-weight: 700; min-width: 46px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tag { font-style: normal; font-size: 11px; background: var(--fill2); color: var(--muted); padding: 1px 7px; border-radius: 999px; vertical-align: 1px; }
