@@ -1,5 +1,6 @@
 // Вкладка «Тренер»: чат с Gemini о технике и питании.
 import { state, save } from './store.js';
+import { icon } from './icons.js';
 import * as G from './gemini.js';
 import * as Agent from './agent.js';
 import { dayTotals } from './nutrition.js';
@@ -52,7 +53,7 @@ export function render(el) {
   root.innerHTML = `
     <header class="top">
       <h1 class="grow">Тренер</h1>
-      ${msgs.length ? '<button class="icon-btn sm" data-clear aria-label="Очистить чат">🗑</button>' : ''}
+      ${msgs.length ? `<button class="icon-btn sm" data-clear aria-label="Очистить чат">${icon('trash')}</button>` : ''}
     </header>
     ${!G.hasKey() ? `<section class="card"><p>Чтобы задавать вопросы, добавьте бесплатный ключ Gemini API: <b>Ещё → Настройки</b>. Там же инструкция, где его взять.</p></section>` : ''}
     <div class="chat" data-chat>
@@ -67,7 +68,7 @@ export function render(el) {
       <div class="attach-row" data-attach-row></div>
       <button class="attach" data-attach aria-label="Прикрепить фото, видео или PDF">+</button>
       <textarea data-input rows="1" placeholder="Вопрос тренеру…"></textarea>
-      <button class="send" data-send aria-label="Отправить" ${busy ? 'disabled' : ''}>↑</button>
+      <button class="send" data-send aria-label="Отправить" ${busy ? 'disabled' : ''}>${icon('up')}</button>
     </div>`;
   const input = root.querySelector('[data-input]');
   const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; };
@@ -95,7 +96,7 @@ function mediaHtml(m) {
   if (!m.media || !m.media.length) return '';
   return `<div class="msg-media">${m.media.map((a, i) => `<button class="thumb ${a.kind}${a.thumb ? '' : ' file'}" data-view="${m.ts}:${i}" aria-label="Открыть ${esc(a.label)}">${a.thumb
     ? `<img src="${a.thumb}" alt="">`
-    : `📄<small>${esc(a.label)}</small>`}</button>`).join('')}</div>`;
+    : `${icon('doc')}<small>${esc(a.label)}</small>`}</button>`).join('')}</div>`;
 }
 
 // Просмотр вложения: фото, видео или PDF из IndexedDB
@@ -124,7 +125,7 @@ function drawPending() {
   if (!row) return;
   row.innerHTML = pending.map((a, i) => a.loading
     ? '<span class="thumb loading"><span class="spinner"></span></span>'
-    : `<span class="thumb ${a.kind}">${a.thumb ? `<img src="${a.thumb}" alt="">` : '📄'}<button data-rm="${i}" aria-label="Убрать">✕</button></span>`).join('');
+    : `<span class="thumb ${a.kind}">${a.thumb ? `<img src="${a.thumb}" alt="">` : icon('doc')}<button data-rm="${i}" aria-label="Убрать">${icon('close')}</button></span>`).join('');
   row.classList.toggle('show', pending.length > 0);
   row.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => { pending.splice(+b.dataset.rm, 1); drawPending(); }));
 }
@@ -151,7 +152,7 @@ function actionsHtml(m) {
   if (!m.actions || !m.actions.length) return '';
   const last = state.chat.filter((x) => x.actions && x.actions.length).pop() === m;
   return `<div class="actions">${m.actions.map((a) => `<div>${esc(a)}</div>`).join('')}
-    ${m.undone ? '<p class="undone">Изменения отменены</p>' : last && Agent.canUndo(m.ts) ? `<button class="undo" data-undo="${m.ts}">↶ Отменить</button>` : ''}</div>`;
+    ${m.undone ? '<p class="undone">Изменения отменены</p>' : last && Agent.canUndo(m.ts) ? `<button class="undo" data-undo="${m.ts}">${icon('undo')} Отменить</button>` : ''}</div>`;
 }
 
 // Диалог с Gemini: модель может вызывать функции приложения, мы их выполняем и возвращаем результат

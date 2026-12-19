@@ -1,5 +1,6 @@
 // Вкладка «Ещё»: цели, вес, рецепты, мои продукты, фото еды, настройки, резервная копия.
 import { state, save, exportData, importData } from './store.js';
+import { icon } from './icons.js';
 import * as G from './gemini.js';
 import { MEALS, pickFood, customFood, saveFood, calc, photoFlow } from './nutrition.js';
 import { applyTheme } from './theme.js';
@@ -62,7 +63,7 @@ function goals() {
       <div class="formula">
         <p class="muted small">Базовый обмен ${f.bmr} ккал × активность = ${f.tdee} ккал на поддержание</p>
         <p>По формуле: <b>${f.kcal} ккал</b> · Б ${f.p} · Ж ${f.f} · У ${f.c}</p>
-        <button class="btn ghost sm" data-apply>Подставить в цели ↓</button>
+        <button class="btn ghost sm" data-apply>Подставить в цели ${icon('down')}</button>
       </div>
       <h3>Цели на день (можно править)</h3>
       <div class="grid4">
@@ -118,7 +119,7 @@ function weight() {
       </div>
       <p class="muted small">Лучше взвешиваться утром натощак.</p>
       ${chart}
-      ${ws.slice().reverse().slice(0, 40).map((w) => `<div class="hist-ex"><b>${shortDate(w.date)}</b><span>${fmt1(w.kg)} кг <button class="icon-btn sm" data-rm="${w.date}" aria-label="Удалить">✕</button></span></div>`).join('')}`;
+      ${ws.slice().reverse().slice(0, 40).map((w) => `<div class="hist-ex"><b>${shortDate(w.date)}</b><span>${fmt1(w.kg)} кг <button class="icon-btn sm" data-rm="${w.date}" aria-label="Удалить">${icon('close')}</button></span></div>`).join('')}`;
     s.el.querySelector('[data-add]').addEventListener('click', () => {
       const kg = num(s.el.querySelector('[data-kg]').value);
       const date = s.el.querySelector('[data-date]').value || todayKey();
@@ -161,7 +162,7 @@ function editRecipe(orig) {
       <h2>${orig ? 'Рецепт' : 'Новый рецепт'}</h2>
       <label class="field"><span>Название</span><input data-name value="${esc(name)}" placeholder="Напр. Овсянка с бананом"></label>
       <h3>Ингредиенты</h3>
-      ${r.items.map((it, i) => `<div class="ing"><span>${esc(it.name)}</span><input data-ig="${i}" inputmode="decimal" value="${it.g}"><span>г</span><button class="icon-btn sm" data-rm="${i}">✕</button></div>`).join('') || '<p class="muted small">Пока пусто</p>'}
+      ${r.items.map((it, i) => `<div class="ing"><span>${esc(it.name)}</span><input data-ig="${i}" inputmode="decimal" value="${it.g}"><span>г</span><button class="icon-btn sm" data-rm="${i}" aria-label="Убрать">${icon('close')}</button></div>`).join('') || '<p class="muted small">Пока пусто</p>'}
       <button class="btn ghost block" data-add>+ Ингредиент</button>
       <label class="field"><span>Вес готового блюда, г (сырые ингредиенты: ${r0(tot.g)} г)</span><input data-cooked inputmode="decimal" value="${r.cookedG}" placeholder="${r0(tot.g)}"></label>
       <div class="calc-out">Всё блюдо: <b>${r0(tot.kcal)}</b> ккал<span>на 100 г: ${r0(tot.kcal * k)} ккал · Б ${fmt1(tot.p * k)} Ж ${fmt1(tot.f * k)} У ${fmt1(tot.c * k)}</span></div>
@@ -196,7 +197,7 @@ function myFoods() {
     const list = Object.values(state.foods).filter((f) => f.src !== 'recipe').sort((a, b) => a.name.localeCompare(b.name));
     const SRC = { label: 'фото', off: 'OFF', user: 'вручную' };
     s.el.innerHTML = `<h2>Мои продукты</h2>
-      ${list.length ? list.map((f) => `<button class="food-row" data-id="${esc(f.id)}"><span class="fr-name">${esc(f.name)} <em class="tag">${SRC[f.src] || ''}</em></span><span class="fr-meta">${r0(f.kcal)} ккал · Б ${fmt1(f.p)} Ж ${fmt1(f.f)} У ${fmt1(f.c)}${f.barcode ? ' · ▥' : ''}</span></button>`).join('') : '<p class="muted">Сюда попадают продукты с фото этикеток, по штрих-коду и добавленные вручную.</p>'}
+      ${list.length ? list.map((f) => `<button class="food-row" data-id="${esc(f.id)}"><span class="fr-name">${esc(f.name)} <em class="tag">${SRC[f.src] || ''}</em></span><span class="fr-meta">${r0(f.kcal)} ккал · Б ${fmt1(f.p)} Ж ${fmt1(f.f)} У ${fmt1(f.c)}${f.barcode ? ' · ' + icon('barcode', 'inl') : ''}</span></button>`).join('') : '<p class="muted">Сюда попадают продукты с фото этикеток, по штрих-коду и добавленные вручную.</p>'}
       <button class="btn primary block" data-new>+ Добавить продукт</button>`;
     s.el.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => editFood(state.foods[b.dataset.id], draw)));
     s.el.querySelector('[data-new]').addEventListener('click', () => customFood({ onSaved: () => draw() }));
@@ -221,7 +222,7 @@ function mealphoto() {
   const meal = hour < 11 ? 'breakfast' : hour < 16 ? 'lunch' : hour < 21 ? 'dinner' : 'snack';
   const s = sheet(`<h2>Оценить фото еды</h2>
     <p class="muted">Gemini попробует определить блюда и их вес по фото. Это <b>очень приблизительно</b> (ошибка может быть 20–40%). Записи попадут в сегодняшний дневник с пометкой ≈.</p>
-    <button class="btn primary block" data-go>📷 Сфоткать тарелку</button>`);
+    <button class="btn primary block" data-go>${icon('camera')} Сфоткать тарелку</button>`);
   s.el.querySelector('[data-go]').addEventListener('click', () => { s.close(); photoFlow(meal); });
 }
 
@@ -267,7 +268,7 @@ function settings() {
       s.el.querySelector('[data-model]').innerHTML = models
         .filter((m) => /^gemini/.test(m.id))
         .map((m) => `<option value="${esc(m.id)}" ${m.id === cur ? 'selected' : ''}>${esc(m.id)}${m.id === def ? ' (рекомендуется)' : ''}</option>`).join('');
-      status.textContent = `Ключ работает ✓ Доступно моделей: ${models.length}.`;
+      status.textContent = `Ключ работает. Доступно моделей: ${models.length}.`;
     } catch (e) {
       status.textContent = e.message;
     }

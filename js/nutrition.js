@@ -1,5 +1,6 @@
 // Вкладка «Питание»: дневник, поиск продуктов, фото этикетки, штрих-код, оценка через Gemini.
 import { state, save } from './store.js';
+import { icon } from './icons.js';
 import { BASE_FOODS } from './foods.js';
 import * as G from './gemini.js';
 import {
@@ -111,12 +112,12 @@ export function render(el) {
 
   root.innerHTML = `
     <header class="top">
-      <button class="icon-btn" data-day="-1" aria-label="Предыдущий день">‹</button>
+      <button class="icon-btn" data-day="-1" aria-label="Предыдущий день">${icon('chevL')}</button>
       <h1 class="day-title" data-today>${prettyDate(day)}</h1>
       <button class="icon-btn" data-cal aria-label="Выбрать день в календаре">
         <svg class="cal-ico" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
       </button>
-      <button class="icon-btn" data-day="1" aria-label="Следующий день">›</button>
+      <button class="icon-btn" data-day="1" aria-label="Следующий день">${icon('chevR')}</button>
     </header>
 
     <section class="card summary">
@@ -445,7 +446,7 @@ async function lookupBarcode(code, onPick) {
 }
 function notFound(code, onPick, why = 'Этого штрих-кода нет в базах.') {
   const s = sheet(`<h2>Не найдено</h2><p class="muted">${why} Сфоткайте таблицу КБЖУ — продукт сохранится вместе со штрих-кодом, и в следующий раз найдётся сразу.</p>
-    <button class="btn primary block" data-photo>📷 Сфоткать этикетку</button>
+    <button class="btn primary block" data-photo>${icon('camera')} Сфоткать этикетку</button>
     <button class="btn ghost block" data-manual>Ввести вручную</button>`);
   s.el.querySelector('[data-photo]').addEventListener('click', () => { s.close(); labelFlow(onPick, code); });
   s.el.querySelector('[data-manual]').addEventListener('click', () => { s.close(); customFood({ data: { barcode: code }, onSaved: onPick }); });
@@ -569,9 +570,9 @@ function openCalendar() {
     }
     s.el.innerHTML = `
       <div class="cal-head">
-        <button class="icon-btn sm" data-m="-1" aria-label="Предыдущий месяц">‹</button>
+        <button class="icon-btn sm" data-m="-1" aria-label="Предыдущий месяц">${icon('chevL')}</button>
         <h2>${MONTHS_NOM[m]} ${y}</h2>
-        <button class="icon-btn sm" data-m="1" aria-label="Следующий месяц">›</button>
+        <button class="icon-btn sm" data-m="1" aria-label="Следующий месяц">${icon('chevR')}</button>
       </div>
       <div class="cal-grid cal-wd">${['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'].map((w) => `<span>${w}</span>`).join('')}</div>
       <div class="cal-grid">${cells}</div>

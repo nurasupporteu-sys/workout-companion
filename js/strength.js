@@ -1,5 +1,6 @@
 // Вкладка «Силовые»: шаблоны (программа), активная тренировка, подходы, суперсеты, таймер отдыха.
 import { state, save } from './store.js';
+import { icon } from './icons.js';
 import { BASE_EXERCISES, MUSCLE_GROUPS } from './exercises.js';
 import { $, esc, uid, todayKey, prettyDate, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast, vibrate, fmtDuration } from './util.js';
 import * as Timer from './timer.js';
@@ -144,7 +145,7 @@ function editTemplate(id) {
         return `<div class="tpl-ex ${inSS ? 'ss' : ''}" data-i="${i}" data-ss="${inSS ? e.ss : ''}">
           <div class="tpl-ex-head"><span class="grip" aria-hidden="true"></span><b>${esc(exById(e.exId).name)}</b>${inSS ? '<span class="ss-badge">суперсет</span>' : ''}
             <span class="tpl-ex-actions">
-              <button class="icon-btn sm" data-rm="${i}" aria-label="Удалить">✕</button>
+              <button class="icon-btn sm" data-rm="${i}" aria-label="Удалить">${icon('close')}</button>
             </span></div>
           <div class="grid3">
             <label class="field"><span>Подходы</span><input data-k="sets" inputmode="numeric" value="${e.sets}"></label>
@@ -281,7 +282,7 @@ function renderActive() {
         <div class="wex-head">
           <span class="grip" aria-hidden="true"></span>
           <button class="wex-name" data-info="${i}">${esc(ex.name)}</button>${ssPos}
-          <button class="icon-btn sm" data-exmenu="${i}" aria-label="Меню">⋯</button>
+          <button class="icon-btn sm" data-exmenu="${i}" aria-label="Меню">${icon('more')}</button>
         </div>
         <p class="muted small">${e.plan.reps ? `План: ${e.sets.length}×${esc(e.plan.reps)} · ` : ''}${e.plan.rest > 0 ? `отдых ${e.plan.rest} с` : 'без отдыха'}${e.plan.note ? ' · ' + esc(e.plan.note) : ''}</p>
         ${prev ? `<p class="prev small">Прошлый раз ${shortDate(prev.date)}: ${prev.sets.map(setStr).join(', ')}</p>` : ''}
@@ -293,7 +294,7 @@ function renderActive() {
               <input data-f="kg" class="${s.kgAuto ? 'auto' : ''}" inputmode="decimal" value="${s.kg}" placeholder="${s.phKg}">
               <input data-f="reps" inputmode="numeric" value="${s.reps}" placeholder="${s.phReps}">
               <button class="fail ${s.fail ? 'on' : ''}" data-fail aria-label="Отказ">О</button>
-              <button class="tick" data-done aria-label="Подход сделан">✓</button>
+              <button class="tick" data-done aria-label="Подход сделан">${icon('check')}</button>
             </div>`).join('')}
         </div>
         <div class="row">
@@ -419,7 +420,7 @@ async function finishWorkout() {
   Timer.stop();
   save();
   render();
-  sheet(`<h2>Готово 💪</h2>
+  sheet(`<h2 class="done-title">${icon('trophy')} Готово</h2>
     <p>${fmtDuration((w.end - w.start) / 1000)} · подходов: ${doneSets} · ${fmt1(workoutVolume(w) / 1000)} т тоннаж</p>
     ${records.length ? `<h3>Новые рекорды</h3><ul>${records.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
     <button class="btn primary block" data-close>Отлично</button>`);
