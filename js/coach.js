@@ -100,11 +100,18 @@ function mediaHtml(m) {
 
 // Просмотр вложения: фото, видео или PDF из IndexedDB
 async function view(key) {
-  let rec = null;
-  try { rec = await MediaStore.get(key); } catch {}
-  if (!rec) return toast('Файл не сохранился на телефоне — остался только значок', 3500);
-  const url = URL.createObjectURL(rec.blob);
-  const t = rec.type || rec.blob.type || '';
+  let rec = null, err = '';
+  try { rec = await MediaStore.get(key); } catch (e) { err = e && e.message; }
+  if (!rec) {
+    const [ts, i] = key.split(':');
+    const item = state.chat.find((m) => String(m.ts) === ts)?.media?.[+i];
+    return toast(err ? 'Не удалось открыть хранилище: ' + err
+      : item && item.saved ? 'Файл пропал из памяти приложения — пришлите его заново'
+      : 'Это вложение отправлено до обновления — сам файл тогда не сохранялся', 4000);
+  }
+  const blob = rec.data ? new Blob([rec.data], { type: rec.type || '' }) : rec.blob;
+  const url = URL.createObjectURL(blob);
+  const t = rec.type || blob.type || '';
   const body = t.startsWith('image/') ? `<img class="viewer-img" src="${url}" alt="">`
     : t.startsWith('video/') || /\.(mov|mp4|m4v|webm)$/i.test(rec.name || '') ? `<video class="viewer-video" src="${url}" controls playsinline autoplay></video>`
     : `<iframe class="viewer-pdf" src="${url}" title="PDF"></iframe>
@@ -128,7 +135,10 @@ async function attach() {
     const slot = { loading: true };
     pending.push(slot); drawPending();
     try {
-      Object.assign(slot, await Media.prepare(f), { loading: false, file: f });
+      const prepared = await Media.prepare(f);
+      // байты читаем сразу, пока iOS держит выбранный файл доступным
+      const data = await f.arrayBuffer();
+      Object.assign(slot, prepared, { loading: false, file: { data, name: f.name, type: f.type } });
     } catch (e) {
       pending.splice(pending.indexOf(slot), 1);
       toast(e.message, 4000);
@@ -193,6 +203,14 @@ async function send(text) {
   });
   pending = [];
   busy = true; save(); render();
+  // Сохраняем оригиналы сразу, чтобы их можно было пересмотреть
+  const msg = state.chat[state.chat.length - 1];
+  for (const [i, f] of files.entries()) {
+    if (!f.file) continue;
+    try { await MediaStore.put(`${ts}:${i}`, f.file); msg.media[i].saved = true; }
+    catch (e) { toast('Файл не сохранился на телефоне: ' + ((e && e.message) || 'нет места'), 4000); }
+  }
+  save();
   try {
     const r = await ask(state.chat, state.settings.shareContext ? contextText() : '');
     state.chat.push({ role: 'model', text: r.text, ts: r.tag, actions: r.actions.length ? r.actions : undefined });
@@ -201,14 +219,11 @@ async function send(text) {
     state.chat.pop();
     pending = files;                // вложения возвращаем, чтобы можно было отправить ещё раз
     mediaParts.delete(ts);
+    files.forEach((f, i) => MediaStore.del(`${ts}:${i}`).catch(() => {}));
     toast(e.message, 4000);
     busy = false; save(); render();
     root.querySelector('[data-input]').value = text;
     return;
-  }
-  // Сообщение ушло — сохраняем оригиналы файлов, чтобы их можно было пересмотреть
-  for (const [i, f] of files.entries()) {
-    if (f.file) MediaStore.put(`${ts}:${i}`, { blob: f.file, name: f.file.name, type: f.file.type }).catch(() => toast('Не хватило места, чтобы сохранить файл', 3500));
   }
   busy = false; save();
   if (root.isConnected) render();

@@ -27,7 +27,8 @@ function tx(mode, fn) {
   }));
 }
 
-// value: { blob, name, type }
+// value: { data: ArrayBuffer, name, type } — именно байты: File из галереи iOS в IndexedDB сохраняется ненадёжно
 export const put = (key, value) => tx('readwrite', (s) => s.put(value, key));
 export const get = (key) => tx('readonly', (s) => s.get(key));
+export const del = (key) => tx('readwrite', (s) => s.delete(key));
 export const clear = () => tx('readwrite', (s) => s.clear());
