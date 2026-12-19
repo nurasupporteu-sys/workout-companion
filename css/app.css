@@ -461,3 +461,29 @@ body:not([data-tab="coach"]) .composer { display: none; }
 .switch.sm::after { width: 23px; height: 23px; }
 .switch.sm:checked::after { transform: translateX(17px); }
 .ss-toggle .switch:checked { background: var(--accent); }
+
+/* Кнопка-цепочка и выезжающий пункт суперсета в шаблоне */
+.ss-btn { transition: background .25s, color .25s, box-shadow .25s; }
+.ss-btn.on { color: #fff; background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 75%, #fff), var(--accent)); box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 40%, transparent); }
+.ss-btn.open:not(.on) { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.ss-drawer { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .32s cubic-bezier(.22, .9, .3, 1), opacity .25s ease; }
+.ss-drawer > div { overflow: hidden; min-height: 0; }
+.ss-drawer.open { grid-template-rows: 1fr; opacity: 1; }
+.ss-drawer .ss-toggle { margin-top: 10px; }
+
+/* Камера для этикетки */
+.label-cam { aspect-ratio: 3 / 4; max-height: 58vh; margin: 0 auto; }
+.label-frame { position: absolute; inset: 9% 8%; border-radius: 18px; pointer-events: none;
+  box-shadow: 0 0 0 999px rgba(0, 0, 0, .28); border: 2px solid rgba(255, 255, 255, .85); }
+.cam-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.cam-flash.go { animation: camflash .3s ease-out; }
+@keyframes camflash { from { opacity: .85; } to { opacity: 0; } }
+.cam-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; margin-top: 14px; }
+.cam-bar [data-gallery] { justify-self: start; }
+.cam-bar [data-torch] { justify-self: end; }
+.cam-bar [data-torch].on { color: #ffb340; }
+.shutter { width: 70px; height: 70px; border-radius: 50%; background: #fff; border: 0; position: relative;
+  box-shadow: 0 0 0 4px var(--bg0), 0 0 0 7px rgba(255, 255, 255, .85), 0 6px 18px rgba(0, 0, 0, .3); transition: transform .12s; }
+.shutter:active { transform: scale(.9); }
+
+[hidden] { display: none !important; }

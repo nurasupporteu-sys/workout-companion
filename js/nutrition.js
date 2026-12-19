@@ -346,13 +346,65 @@ export function customFood({ data = {}, onSaved, title = 'Свой продук�
 }
 
 // Фото этикетки -> проверка цифр -> граммы
+// Камера прямо в приложении: снимок этикетки → base64 JPEG (или null, если закрыли)
+function captureLabel() {
+  return new Promise((resolve) => {
+    let stream = null, done = false;
+    const finish = (v) => { if (done) return; done = true; stream && stream.getTracks().forEach((t) => t.stop()); resolve(v); };
+    const s = sheet(`
+      <h2>Фото этикетки</h2>
+      <div class="scanner label-cam"><video playsinline muted autoplay></video><div class="label-frame"></div><div class="cam-flash"></div></div>
+      <p class="muted small center" data-status>Таблица КБЖУ целиком в рамке, без бликов</p>
+      <div class="cam-bar">
+        <button class="btn ghost sm" data-gallery>${icon('image')} Галерея</button>
+        <button class="shutter" data-shot aria-label="Сделать снимок"></button>
+        <button class="btn ghost sm" data-torch hidden>Фонарик</button>
+      </div>`, { onClose: () => finish(null) });
+    const video = s.el.querySelector('video');
+    const status = s.el.querySelector('[data-status]');
+    s.el.querySelector('[data-gallery]').addEventListener('click', async () => {
+      const file = await pickPhoto();
+      if (!file) return;
+      const b64 = await fileToJpegBase64(file);
+      finish(b64); s.close();
+    });
+    s.el.querySelector('[data-shot]').addEventListener('click', () => {
+      if (!stream || !video.videoWidth) return;
+      const k = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(video.videoWidth * k); c.height = Math.round(video.videoHeight * k);
+      c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+      vibrate(20);
+      s.el.querySelector('.cam-flash').classList.add('go');
+      const b64 = c.toDataURL('image/jpeg', 0.9).split(',')[1];
+      setTimeout(() => { finish(b64); s.close(); }, 180);
+    });
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false })
+      .then((st) => {
+        if (done) return st.getTracks().forEach((t) => t.stop());
+        stream = st;
+        video.srcObject = st;
+        video.play().catch(() => {});
+        const track = st.getVideoTracks()[0];
+        const caps = track.getCapabilities ? track.getCapabilities() : {};
+        if (caps.torch) {
+          const b = s.el.querySelector('[data-torch]');
+          let on = false;
+          b.hidden = false;
+          b.addEventListener('click', () => { on = !on; track.applyConstraints({ advanced: [{ torch: on }] }).catch(() => {}); b.classList.toggle('on', on); });
+        }
+      })
+      .catch((e) => { status.textContent = 'Камера недоступна: ' + (e.message || e) + '. Выберите фото из галереи.'; });
+  });
+}
+
 async function labelFlow(onPick, barcode) {
   if (!G.hasKey()) return toast('Сначала добавьте ключ Gemini в «Ещё» → «Настройки»', 3500);
-  const file = await pickPhoto();
-  if (!file) return;
+  const b64 = await captureLabel();
+  if (!b64) return;
   const wait = sheet('<div class="loading"><div class="spinner"></div><p>Читаю этикетку…</p></div>');
   try {
-    const r = await G.readLabel(await fileToJpegBase64(file));
+    const r = await G.readLabel(b64);
     wait.close();
     customFood({
       title: 'Проверьте цифры',
