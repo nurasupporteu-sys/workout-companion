@@ -275,6 +275,8 @@ i.ok { background: var(--ok); } i.under { background: var(--accent); } i.over { 
 .wex-head { display: flex; align-items: center; gap: 8px; }
 .wex-name { flex: 1; text-align: left; font-weight: 750; font-size: 18px; letter-spacing: -0.02em; }
 .ss-badge { font-size: 11px; font-weight: 700; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+.day-note { margin: -6px 0 12px; }
+.today-tag { background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--ok); }
 .prev { color: var(--muted); background: var(--fill); border-radius: 12px; padding: 6px 10px; }
 .sets { margin-top: 8px; }
 .set-row { display: grid; grid-template-columns: 26px 1fr 1fr 46px 46px; gap: 6px; align-items: center; margin: 6px 0; }

@@ -3,6 +3,7 @@ import { state, save } from './store.js';
 import { BASE_EXERCISES, MUSCLE_GROUPS } from './exercises.js';
 import { $, esc, uid, todayKey, prettyDate, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast, vibrate, fmtDuration } from './util.js';
 import * as Timer from './timer.js';
+import { loadProgram, programLoaded } from './program.js';
 
 let root = null;
 let tick = null;
@@ -81,6 +82,8 @@ function workoutVolume(w) {
 }
 
 // ---------- Экран ----------
+const TODAY_WD = () => ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'][new Date().getDay()];
+
 export function render(el) {
   root = el || root;
   clearInterval(tick);
@@ -92,10 +95,11 @@ export function render(el) {
       <h2>Программа</h2>
       ${state.templates.length ? state.templates.map((t) => `
         <div class="tpl">
-          <div class="tpl-info" data-edit="${t.id}"><b>${esc(t.name)}</b>
-            <span class="muted small">${t.exercises.length} упр. · ${t.exercises.map((e) => esc(exById(e.exId).name)).slice(0, 3).join(', ')}${t.exercises.length > 3 ? '…' : ''}</span></div>
+          <div class="tpl-info" data-edit="${t.id}"><b>${esc(t.name)}</b>${t.name.startsWith(TODAY_WD()) ? ' <em class="tag today-tag">сегодня</em>' : ''}
+            <span class="muted small">${t.exercises.length} упр. · ${t.note ? esc(t.note.split('.')[0]) : t.exercises.map((e) => esc(exById(e.exId).name)).slice(0, 3).join(', ') + (t.exercises.length > 3 ? '…' : '')}</span></div>
           <button class="btn primary sm" data-start="${t.id}">Начать</button>
         </div>`).join('') : '<p class="muted">Шаблонов пока нет. Создайте день программы — упражнения, подходы, повторы и отдых.</p>'}
+      ${programLoaded() ? '' : '<button class="btn primary block" data-loadprog>Загрузить мою программу</button>'}
       <div class="row">
         <button class="btn ghost" data-newtpl>+ Шаблон</button>
         <button class="btn ghost" data-empty>Пустая тренировка</button>
@@ -115,6 +119,8 @@ export function render(el) {
       <button class="btn ghost block" data-progress>Выбрать упражнение</button>
     </section>`;
   root.querySelector('[data-newtpl]').addEventListener('click', () => editTemplate());
+  const lp = root.querySelector('[data-loadprog]');
+  lp && lp.addEventListener('click', () => { loadProgram(); toast('Программа загружена: 4 дня'); render(); });
   root.querySelector('[data-empty]').addEventListener('click', () => startWorkout(null));
   root.querySelector('[data-progress]').addEventListener('click', () => pickExercise((ex) => showProgress(ex.id)));
   root.querySelectorAll('[data-start]').forEach((b) => b.addEventListener('click', () => startWorkout(b.dataset.start)));
@@ -131,6 +137,7 @@ function editTemplate(id) {
     s.el.innerHTML = `
       <h2>${orig ? 'Шаблон' : 'Новый шаблон'}</h2>
       <label class="field"><span>Название</span><input data-name value="${esc(t.name)}" placeholder="Напр. День 1 — Верх"></label>
+      <label class="field"><span>Заметка к дню (разминка, акценты)</span><input data-tnote value="${esc(t.note || '')}" placeholder="Необязательно"></label>
       <div class="tpl-ex-list">${t.exercises.map((e, i) => {
         const inSS = e.ss && ((t.exercises[i - 1] || {}).ss === e.ss || (t.exercises[i + 1] || {}).ss === e.ss);
         return `<div class="tpl-ex ${inSS ? 'ss' : ''}" data-i="${i}">
@@ -152,8 +159,9 @@ function editTemplate(id) {
       <button class="btn ghost block" data-add>+ Упражнение</button>
       <button class="btn primary block" data-save>Сохранить</button>
       ${orig ? '<button class="btn danger-text block" data-del>Удалить шаблон</button>' : ''}
-      <p class="muted small">В суперсете отдых берётся у последнего упражнения группы — после круга. Между упражнениями — ${state.settings.restBetween} с (меняется в настройках).</p>`;
+      <p class="muted small">В суперсете отдых указывается после каждого упражнения (0 — сразу к следующему). Между упражнениями — ${state.settings.restBetween} с (меняется в настройках).</p>`;
     s.el.querySelector('[data-name]').addEventListener('input', (ev) => (t.name = ev.target.value));
+    s.el.querySelector('[data-tnote]').addEventListener('input', (ev) => (t.note = ev.target.value));
     s.el.querySelectorAll('.tpl-ex').forEach((box) => {
       const e = t.exercises[+box.dataset.i];
       box.querySelectorAll('[data-k]').forEach((inp) => inp.addEventListener('input', () => {
@@ -203,7 +211,7 @@ function editTemplate(id) {
 function startWorkout(tplId) {
   const t = state.templates.find((x) => x.id === tplId);
   state.activeWorkout = {
-    id: uid(), templateId: tplId, name: t ? t.name : 'Тренировка', start: Date.now(), end: null,
+    id: uid(), templateId: tplId, name: t ? t.name : 'Тренировка', note: t ? t.note || '' : '', start: Date.now(), end: null,
     exercises: t ? t.exercises.map((e) => newWorkoutEx(e.exId, e)) : [],
   };
   save();
@@ -235,9 +243,12 @@ function groupOf(w, i) {
 function restAfter(w, i) {
   const g = groupOf(w, i);
   const ex = w.exercises[i];
+  const rest = Number(ex.plan.rest) || 0;      // 0 — без отдыха
   const allDone = (idx) => w.exercises[idx].sets.every((s) => s.done);
+  // Внутри суперсета: отдых — тот, что указан у этого упражнения (0 — сразу к следующему)
   if (g.length > 1 && i !== g[g.length - 1]) {
-    return { sec: 0, label: 'Дальше: ' + exById(w.exercises[i + 1].exId).name };
+    const next = exById(w.exercises[i + 1].exId).name;
+    return rest > 0 ? { sec: rest, label: 'Дальше: ' + next } : { sec: 0, label: 'Сразу: ' + next };
   }
   if (g.every(allDone)) {
     const next = w.exercises[g[g.length - 1] + 1];
@@ -245,7 +256,8 @@ function restAfter(w, i) {
       ? { sec: state.settings.restBetween, label: 'Следующее: ' + exById(next.exId).name }
       : { sec: 0, label: 'Последнее упражнение сделано — можно завершать' };
   }
-  return { sec: ex.plan.rest || 90, label: g.length > 1 ? 'Отдых после круга' : 'Отдых' };
+  if (rest <= 0) return { sec: 0, label: 'Без отдыха — следующий подход' };
+  return { sec: rest, label: g.length > 1 ? 'Дальше: ' + exById(w.exercises[g[0]].exId).name : 'Отдых' };
 }
 
 function renderActive() {
@@ -255,6 +267,7 @@ function renderActive() {
       <h1 class="grow">${esc(w.name)}</h1>
       <span class="elapsed" data-elapsed></span>
     </header>
+    ${w.note ? `<p class="prev small day-note">${esc(w.note)}</p>` : ''}
     ${w.exercises.map((e, i) => {
       const ex = exById(e.exId);
       const g = groupOf(w, i);
@@ -265,7 +278,7 @@ function renderActive() {
           <button class="wex-name" data-info="${i}">${esc(ex.name)}</button>${ssPos}
           <button class="icon-btn sm" data-exmenu="${i}" aria-label="Меню">⋯</button>
         </div>
-        <p class="muted small">${e.plan.reps ? `План: ${e.sets.length}×${esc(e.plan.reps)} · ` : ''}отдых ${e.plan.rest} с${e.plan.note ? ' · ' + esc(e.plan.note) : ''}</p>
+        <p class="muted small">${e.plan.reps ? `План: ${e.sets.length}×${esc(e.plan.reps)} · ` : ''}${e.plan.rest > 0 ? `отдых ${e.plan.rest} с` : 'без отдыха'}${e.plan.note ? ' · ' + esc(e.plan.note) : ''}</p>
         ${prev ? `<p class="prev small">Прошлый раз ${shortDate(prev.date)}: ${prev.sets.map(setStr).join(', ')}</p>` : ''}
         <div class="sets">
           <div class="set-row head"><span>#</span><span>кг</span><span>повт</span><span>отказ</span><span></span></div>
@@ -361,7 +374,7 @@ function exMenu(i) {
     <button class="btn danger-text block" data-rm>Удалить из тренировки</button>
     <button class="btn primary block" data-close>Готово</button>`, {
     onClose: () => {
-      w.exercises[i] && (w.exercises[i].plan.rest = r0(num(s.el.querySelector('[data-rest]').value)) || 90);
+      w.exercises[i] && (w.exercises[i].plan.rest = Math.max(0, r0(num(s.el.querySelector('[data-rest]').value))));
       save(); renderActive();
     },
   });

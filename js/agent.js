@@ -124,7 +124,7 @@ export const TOOLS = [
               muscle_group: S('Группа мышц', { enum: MUSCLE_GROUPS }),
               sets: { type: 'INTEGER', description: 'Подходов' },
               reps: S('Повторы, напр. "8-10"'),
-              rest_sec: { type: 'INTEGER', description: 'Отдых между подходами, сек' },
+              rest_sec: { type: 'INTEGER', description: 'Отдых после подхода, сек. В суперсете — отдых перед следующим упражнением; 0 — сразу к следующему' },
               superset_with_previous: { type: 'BOOLEAN', description: 'В суперсете с предыдущим упражнением' },
               note: S('Заметка'),
             },
@@ -279,7 +279,7 @@ const HANDLERS = {
         state.exercises[ex.id] = ex;
         created.push(ex.name);
       }
-      return { exId: ex.id, sets: Math.max(1, r0(num(it.sets)) || 3), reps: String(it.reps || ''), rest: r0(num(it.rest_sec)) || 90, note: it.note || '', ss: null, _ssPrev: !!it.superset_with_previous };
+      return { exId: ex.id, sets: Math.max(1, r0(num(it.sets)) || 3), reps: String(it.reps || ''), rest: it.rest_sec === 0 ? 0 : r0(num(it.rest_sec)) || 90, note: it.note || '', ss: null, _ssPrev: !!it.superset_with_previous };
     });
     list.forEach((e, i) => {
       if (e._ssPrev && i > 0) { list[i - 1].ss ||= uid(); e.ss = list[i - 1].ss; }
