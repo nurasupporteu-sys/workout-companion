@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Исходник иконки Workout Companion: белая гантель на синем фоне, с лёгким объёмом
+       в духе Liquid Glass. PNG-файлы рядом сделаны из него. -->
+  <defs>
+    <!-- фон: светлее сверху, глубже снизу -->
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5aa2ff"/>
+      <stop offset=".55" stop-color="#2f6dff"/>
+      <stop offset="1" stop-color="#1d48d8"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".3" cy=".08" r=".75">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <!-- гантель: белая, к низу чуть голубеет -->
+    <linearGradient id="glyph" gradientUnits="userSpaceOnUse" x1="0" y1="287" x2="0" y2="737">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e2ecff"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="160%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+    <!-- объём: светлая кромка сверху и голубоватая тень по нижнему краю внутри фигуры -->
+    <filter id="glass" x="-5%" y="-5%" width="110%" height="110%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="5" result="b"/>
+      <feOffset in="b" dy="9" result="down"/>
+      <feComposite in="SourceAlpha" in2="down" operator="out" result="topEdge"/>
+      <feFlood flood-color="#ffffff"/>
+      <feComposite in2="topEdge" operator="in" result="hl"/>
+      <feOffset in="b" dy="-12" result="up"/>
+      <feComposite in="SourceAlpha" in2="up" operator="out" result="botEdge"/>
+      <feFlood flood-color="#8fb4ff" flood-opacity=".75"/>
+      <feComposite in2="botEdge" operator="in" result="sh"/>
+      <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="sh"/><feMergeNode in="hl"/></feMerge>
+    </filter>
+    <g id="bell">
+      <rect x="205" y="476" width="614" height="72" rx="36"/>
+      <rect x="276" y="287" width="82" height="450" rx="26"/>
+      <rect x="666" y="287" width="82" height="450" rx="26"/>
+      <rect x="184" y="369" width="72" height="286" rx="26"/>
+      <rect x="768" y="369" width="72" height="286" rx="26"/>
+    </g>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#glow)"/>
+
+  <!-- мягкая тень под гантелью -->
+  <use href="#bell" fill="#0b2a8a" opacity=".35" filter="url(#shadow)" transform="translate(0 26)"/>
+
+  <!-- гантель целиком одним слоем, чтобы на стыках не было швов -->
+  <g filter="url(#glass)" opacity=".97">
+    <use href="#bell" fill="url(#glyph)"/>
+  </g>
+</svg>
