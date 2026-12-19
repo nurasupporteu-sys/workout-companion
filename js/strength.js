@@ -131,6 +131,19 @@ export function render(el) {
 }
 
 // ---------- Шаблоны ----------
+// Название связки по числу упражнений: 2 — суперсет, 3 — мегасет, 4 — ультрасет, 5 и больше — гигасет
+export function setName(n) {
+  return n >= 5 ? 'Гигасет' : n === 4 ? 'Ультрасет' : n === 3 ? 'Мегасет' : 'Суперсет';
+}
+function runSize(list, i) {
+  const id = list[i].ss;
+  if (!id) return 1;
+  let a = i, b = i;
+  while (a > 0 && list[a - 1].ss === id) a--;
+  while (b < list.length - 1 && list[b + 1].ss === id) b++;
+  return b - a + 1;
+}
+
 // Переключатель «Суперсет с предыдущим»: строка со значком-звеном, названием предыдущего упражнения и тумблером
 function ssToggle(attr, on, prevName) {
   return `<label class="ss-toggle${on ? ' on' : ''}">
@@ -154,7 +167,7 @@ function editTemplate(id) {
         const inSS = e.ss && ((t.exercises[i - 1] || {}).ss === e.ss || (t.exercises[i + 1] || {}).ss === e.ss);
         const linked = i > 0 && e.ss && t.exercises[i - 1].ss === e.ss;
         return `<div class="tpl-ex ${inSS ? 'ss' : ''} ${linked ? 'ss-cont' : ''}" data-i="${i}" data-ss="${inSS ? e.ss : ''}">
-          <div class="tpl-ex-head"><span class="grip" aria-hidden="true"></span><b>${esc(exById(e.exId).name)}</b>${inSS ? '<span class="ss-badge">суперсет</span>' : ''}
+          <div class="tpl-ex-head"><span class="grip" aria-hidden="true"></span><b>${esc(exById(e.exId).name)}</b>${inSS ? `<span class="ss-badge">${setName(runSize(t.exercises, i)).toLowerCase()}</span>` : ''}
             <span class="tpl-ex-actions">
               ${i > 0 ? `<button class="icon-btn sm ss-btn${linked ? ' on' : ''}" data-sslink="${i}" aria-label="${linked ? 'Убрать из суперсета' : 'Суперсет с предыдущим'}" aria-pressed="${linked}">${icon('link')}</button>` : ''}
               <button class="icon-btn sm" data-rm="${i}" aria-label="Удалить">${icon('close')}</button>
@@ -303,7 +316,7 @@ function renderActive() {
       const ex = exById(e.exId);
       const g = groupOf(w, i);
       const prev = lastResult(e.exId, w.start);
-      const ssPos = g.length > 1 ? `<span class="ss-badge">Суперсет ${g.indexOf(i) + 1}/${g.length}</span>` : '';
+      const ssPos = g.length > 1 ? `<span class="ss-badge">${setName(g.length)} ${g.indexOf(i) + 1}/${g.length}</span>` : '';
       return `<section class="card wex ${g.length > 1 ? 'ss' : ''} ${g.length > 1 && i !== g[0] ? 'ss-cont' : ''}" data-ex="${i}" data-ss="${g.length > 1 ? e.ss : ''}">
         <div class="wex-head">
           <span class="grip" aria-hidden="true"></span>

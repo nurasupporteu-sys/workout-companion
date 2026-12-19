@@ -484,8 +484,9 @@ body:not([data-tab="coach"]) .composer { display: none; }
 .ss-btn { transition: background .3s, color .3s, box-shadow .3s; }
 .ss-btn.on { color: #fff; background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 75%, #fff), var(--accent)); box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 40%, transparent); }
 /* звено цепи, скрепляющее две карточки суперсета */
-.tpl-ex.ss-cont::before { content: ''; position: absolute; left: -5px; top: -15px; width: 9px; height: 20px; z-index: 2; pointer-events: none;
-  border: 3px solid var(--accent); border-radius: 7px; background: transparent; box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 50%, transparent); }
+.tpl-ex.ss-cont::before { content: ''; position: absolute; left: -10px; top: -17px; width: 26px; height: 26px; border-radius: 50%; z-index: 2; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2'/%3E%3Cpath d='M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2'/%3E%3C/svg%3E") center / 15px no-repeat, linear-gradient(160deg, color-mix(in srgb, var(--accent) 75%, #fff), var(--accent));
+  box-shadow: 0 0 0 3px var(--bg0), 0 3px 10px color-mix(in srgb, var(--accent) 45%, transparent); }
 
 .ss-joining-cur { animation: ssSnapUp .62s cubic-bezier(.3, 1.4, .5, 1); }
 .ss-joining-prev { animation: ssSnapDown .62s cubic-bezier(.3, 1.4, .5, 1); }
