@@ -3,6 +3,7 @@ import { state, save } from './store.js';
 import { icon } from './icons.js';
 import { BASE_FOODS } from './foods.js';
 import { trName } from './i18n.js';
+import { streakButton, openStreak } from './streak.js';
 import * as G from './gemini.js';
 import {
   $, esc, uid, todayKey, shiftKey, prettyDate, shortDate, num, r0, r1, fmt1,
@@ -114,6 +115,7 @@ export function render(el) {
   root.innerHTML = `
     <header class="top">
       <button class="icon-btn" data-day="-1" aria-label="Предыдущий день">${icon('chevL')}</button>
+      ${streakButton()}
       <h1 class="day-title" data-today>${prettyDate(day)}</h1>
       <button class="icon-btn" data-cal aria-label="Выбрать день в календаре">
         <svg class="cal-ico" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
@@ -166,6 +168,7 @@ export function render(el) {
   }));
   root.querySelector('[data-today]').addEventListener('click', () => { day = todayKey(); render(); });
   root.querySelector('[data-cal]').addEventListener('click', openCalendar);
+  root.querySelector('[data-streak]').addEventListener('click', openStreak);
   root.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
     setFold(b.dataset.add, false); openAdd(b.dataset.add);
   }));

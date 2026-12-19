@@ -162,6 +162,12 @@ const D = {
   'Все данные хранятся только в этом приложении на телефоне. Периодически сохраняйте копию в «Файлы» или iCloud Drive — пригодится при смене телефона. Ключ Gemini в копию не попадает.': 'All data is stored only in this app on your phone. Save a copy to Files or iCloud Drive now and then — handy when you change phones. The Gemini key is not included.',
   'Сохранить копию': 'Save a copy', 'Восстановить из файла': 'Restore from file', 'Заменить все текущие данные данными из файла?': 'Replace all current data with the data from the file?',
   'Данные восстановлены': 'Data restored', 'Не удалось сохранить данные:': 'Could not save data:', 'Это не резервная копия Workout Companion': 'This is not a Workout Companion backup',
+  'Погас': 'Out', 'Искра': 'Spark', 'Огонёк': 'Flicker', 'Пламя': 'Flame', 'Жар': 'Blaze', 'Синее пламя': 'Blue flame', 'Звёздное пламя': 'Star flame',
+  'день': 'day', 'дня': 'days', 'дней': 'days', 'подряд': 'in a row', 'Серия:': 'Streak:',
+  'Сегодня записано — серия продолжается': 'Logged today — the streak goes on', 'Запишите еду сегодня, чтобы не потерять серию': 'Log food today to keep your streak',
+  'Запишите еду, чтобы зажечь огонёк': 'Log food to light the flame', 'Лучшая серия': 'Best streak', 'Всего дней с записями': 'Total days logged',
+  'До уровня «': 'To level «', 'ещё': 'more', 'Максимальный уровень — вы легенда!': 'Max level — you are a legend!', 'Последние 4 недели': 'Last 4 weeks',
+  'Уровни огонька': 'Flame levels', 'от': 'from', 'День засчитывается, если в дневнике есть хотя бы одна запись.': 'A day counts if the diary has at least one entry.',
   'Язык': 'Language', 'Фон': 'Background', 'Однотонная': 'Solid', 'Цветная': 'Colorful',
   // ошибки Gemini
   'Добавьте ключ Gemini API в разделе «Ещё» → «Настройки»': 'Add a Gemini API key in «More» → «Settings»',
