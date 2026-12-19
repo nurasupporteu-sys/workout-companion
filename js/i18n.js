@@ -174,10 +174,37 @@ const D = {
   // ---------- Группы мышц ----------
   'Грудь': 'Chest', 'Спина': 'Back', 'Ноги': 'Legs', 'Плечи': 'Shoulders', 'Бицепс': 'Biceps', 'Трицепс': 'Triceps', 'Предплечья': 'Forearms', 'Пресс': 'Abs',
 
+  // ---------- Упражнения ----------
+  'Жим штанги лёжа': 'Barbell bench press', 'Жим штанги на наклонной скамье': 'Incline barbell bench press', 'Жим гантелей лёжа': 'Dumbbell bench press',
+  'Жим гантелей на наклонной скамье': 'Incline dumbbell press', 'Разводка гантелей': 'Dumbbell fly', 'Сведение в кроссовере': 'Cable crossover',
+  'Отжимания на брусьях': 'Dips', 'Жим в тренажёре (грудь)': 'Machine chest press', 'Бабочка (пек-дек)': 'Pec deck',
+  'Подтягивания': 'Pull-ups', 'Тяга верхнего блока': 'Lat pulldown', 'Тяга штанги в наклоне': 'Bent-over barbell row', 'Тяга гантели одной рукой': 'One-arm dumbbell row',
+  'Тяга горизонтального блока': 'Seated cable row', 'Становая тяга': 'Deadlift', 'Тяга Т-грифа': 'T-bar row', 'Пуловер на блоке': 'Cable pullover', 'Гиперэкстензия': 'Back extension',
+  'Приседания со штангой': 'Barbell squat', 'Фронтальные приседания': 'Front squat', 'Жим ногами': 'Leg press', 'Румынская тяга': 'Romanian deadlift',
+  'Болгарские выпады': 'Bulgarian split squat', 'Выпады с гантелями': 'Dumbbell lunges', 'Разгибание ног': 'Leg extension', 'Сгибание ног лёжа': 'Lying leg curl',
+  'Сгибание ног сидя': 'Seated leg curl', 'Подъём на носки стоя': 'Standing calf raise', 'Подъём на носки сидя': 'Seated calf raise', 'Ягодичный мост': 'Hip thrust',
+  'Гакк-приседания': 'Hack squat', 'Жим штанги стоя': 'Overhead press', 'Жим гантелей сидя': 'Seated dumbbell press', 'Махи гантелями в стороны': 'Dumbbell lateral raise',
+  'Махи в кроссовере в сторону': 'Cable lateral raise', 'Обратные разводки': 'Reverse fly', 'Тяга к лицу': 'Face pull', 'Тяга штанги к подбородку': 'Upright row',
+  'Подъём штанги на бицепс': 'Barbell curl', 'Подъём гантелей на бицепс': 'Dumbbell curl', 'Молотки': 'Hammer curl', 'Подъём на бицепс на скамье Скотта': 'Preacher curl',
+  'Сгибания на блоке': 'Cable curl', 'Разгибания на блоке': 'Triceps pushdown', 'Французский жим': 'Skull crusher', 'Жим узким хватом': 'Close-grip bench press',
+  'Разгибание из-за головы': 'Overhead triceps extension', 'Отжимания от скамьи': 'Bench dips', 'Сгибания кистей со штангой': 'Barbell wrist curl',
+  'Разгибания кистей со штангой': 'Barbell reverse wrist curl', 'Скручивания': 'Crunches', 'Подъём ног в висе': 'Hanging leg raise', 'Планка': 'Plank',
+  'Скручивания на блоке': 'Cable crunch', 'Ролик': 'Ab wheel',
+  // упражнения из программы
+  'Жим гантелей на наклонной скамье 30°': 'Incline dumbbell press 30°', 'Тяга гантели одной рукой с упором в скамью': 'One-arm dumbbell row, bench-supported',
+  'Жим в Смите лёжа': 'Smith machine bench press', 'Вертикальная тяга нейтральным хватом': 'Neutral-grip lat pulldown',
+  'Подъём гантелей на бицепс с супинацией': 'Dumbbell curl with supination', 'Разгибание рук с канатом на блоке': 'Rope triceps pushdown',
+  'Сгибания кистей на скамье ладонью вверх': 'Bench wrist curl, palms up', 'Разгибания кистей на скамье ладонью вниз': 'Bench reverse wrist curl, palms down',
+  'Приседания в Смите (пятки на блинах) / маятниковый присед': 'Smith squat (heels on plates) / pendulum squat',
+  'Жим ногами одной ногой (низкая стопа) / сплит-присед в Смите': 'Single-leg press (low foot) / Smith split squat',
+  'Скручивания в тренажёре / на блоке': 'Machine / cable crunch', 'Вертикальная тяга широким хватом': 'Wide-grip lat pulldown',
+  'Кроссовер / пэк-дэк': 'Cable crossover / pec deck', 'Махи в сторону на нижнем блоке': 'Low-cable lateral raise', 'Обратный пэк-дэк': 'Reverse pec deck',
+  'Разгибание рук из-за головы на блоке': 'Overhead cable triceps extension', 'Сведение ног в тренажёре': 'Hip adduction machine',
+  'Подъём на носки в жиме ногами': 'Calf raise on leg press', 'Подъём ног в упоре / висе': 'Captain’s chair / hanging leg raise',
 };
 
-// Названия продуктов, упражнений и программы на экране не переводятся (остаются как есть);
-// английские варианты нужны только для поиска по-английски.
+// Названия продуктов, дни программы и заметки на экране не переводятся (остаются как есть);
+// английские варианты нужны только для поиска по-английски. Упражнения переводятся (они есть и в D).
 const NAMES = {
   // ---------- Упражнения ----------
   'Жим штанги лёжа': 'Barbell bench press', 'Жим штанги на наклонной скамье': 'Incline barbell bench press', 'Жим гантелей лёжа': 'Dumbbell bench press',
@@ -222,6 +249,8 @@ const NAMES = {
   'Или лёжа. Последний подход в отказ': 'Or lying. Last set to failure', 'Пауза 1 с в растяжении. RIR 0–1': '1 s pause in the stretch. RIR 0–1',
   'Прямые ноги, пауза 1–2 с внизу, в отказ': 'Straight legs, 1–2 s pause at the bottom, to failure',
 
+};
+const FOOD_NAMES = {
   // ---------- Продукты ----------
   'Гречка (сухая)': 'Buckwheat (dry)', 'Гречка (варёная)': 'Buckwheat (cooked)', 'Рис белый (сухой)': 'White rice (dry)', 'Рис белый (варёный)': 'White rice (cooked)',
   'Рис бурый (сухой)': 'Brown rice (dry)', 'Овсяные хлопья': 'Rolled oats', 'Булгур (сухой)': 'Bulgur (dry)', 'Кускус (сухой)': 'Couscous (dry)', 'Пшено (сухое)': 'Millet (dry)',
@@ -260,7 +289,12 @@ const NAMES = {
 // Тексты, которые переводятся, только если занимают элемент целиком (буквы-сокращения)
 const EXACT = { 'О': 'F', 'Б': 'P', 'Ж': 'F', 'У': 'C', 'г': 'g', 'с': 's', 'т': 't' };
 
+// Тексты, которые на экране остаются как есть: названия продуктов, дни программы и заметки.
+// Они идут в словарь как «перевод в самих себя», чтобы отдельные слова внутри не переводились.
+const KEEP = ["14–20 кг, в отказ, сразу к разгибаниям", "RIR 0–1", "RIR 1", "RIR 1, отдых 2,5–3 мин", "RIR 1–2, отдых 3–4 мин", "Без рывков, в отказ", "В отказ", "В отказ, 60–90 с перед бицепсом", "В отказ, 60–90 с перед молотками", "В отказ, 60–90 с перед разгибаниями", "В отказ, пауза 1–2 с внизу", "Вт — Низ A", "Грудь + толщина верха спины", "Задняя дельта, в отказ", "Задняя цепь + приводящие", "Или лёжа. Последний подход в отказ", "К поясу или низу груди. RIR 1", "Квадрицепс + бицепс бедра", "Квадрицепс + бицепс бедра. Разминка: 1–2 лёгких подхода сгибаний ног (40–50% рабочего веса, далеко от отказа) для разогрева коленей.", "На ногу. RIR 1", "На руку, поочерёдно без пауз. Ролик на уровне кисти/бедра. Последние 2 в отказ", "На руку. Локоть 45–60°, можно на блоке. RIR 1", "Пауза 1 с в растяжении. RIR 0–1", "Пн — Верх A", "Последний подход в отказ", "Прямые ноги, пауза 1–2 с внизу, в отказ", "Пт — Низ B", "С лямками. RIR 1–2, отдых 3–4 мин", "Стопы чуть выше и шире. RIR 1–2", "Чт — Верх B", "Ширина спины + дельты + руки"];
+
 const CYR = 'А-Яа-яЁё';
+for (const k of [...KEEP, ...Object.keys(FOOD_NAMES)]) if (!(k in D)) D[k] = k;
 const keys = Object.keys(D).sort((a, b) => b.length - a.length);
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
 // граница слова проверяется только со стороны, где ключ начинается/кончается буквой («Искать «» + слово)
@@ -273,16 +307,23 @@ export function tr(s) {
   if (!isEn || !s || !HAS_CYR.test(s)) return s;
   const trimmed = s.trim();
   if (EXACT[trimmed]) return s.replace(trimmed, EXACT[trimmed]);
+  // оригинальные тексты прячем на время замен, чтобы единицы («мин», «г») внутри них не переводились
+  const kept = [];
   return s
-    .replace(RE, (m) => LOOKUP.get(m.replace(/\s+/g, ' ')) ?? m)
+    .replace(RE, (m) => {
+      const t = LOOKUP.get(m.replace(/\s+/g, ' ')) ?? m;
+      if (t !== m || !HAS_CYR.test(t)) return t;
+      kept.push(t); return `\u0000${kept.length - 1}\u0000`;
+    })
     // Б/Ж/У перед числом → P/F/C; единицы после числа
     .replace(new RegExp(`(?<![${CYR}])([БЖУ])(?=\\s*[\\d−-])`, 'g'), (m) => ({ Б: 'P', Ж: 'F', У: 'C' }[m]))
     .replace(new RegExp(`(\\d)(\\s?)(г|с|т|ч|мин)(?![${CYR}])`, 'g'), (m, d, sp, u) => d + sp + ({ г: 'g', с: 's', т: 't', ч: 'h', мин: 'min' }[u]))
-    .replace(/«/g, '“').replace(/»/g, '”');
+    .replace(/«/g, '“').replace(/»/g, '”')
+    .replace(/\u0000(\d+)\u0000/g, (_, i) => kept[i]);
 }
 
 // Точный перевод названия (для поиска по-английски)
-export function trName(s) { return (isEn && NAMES[s]) || ''; }
+export function trName(s) { return (isEn && (NAMES[s] || FOOD_NAMES[s])) || ''; }
 
 const ATTRS = ['placeholder', 'aria-label', 'title', 'alt'];
 const SKIP = '.msg, [data-notr], script, style';
