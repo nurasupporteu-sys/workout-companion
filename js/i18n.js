@@ -162,7 +162,7 @@ const D = {
   'Все данные хранятся только в этом приложении на телефоне. Периодически сохраняйте копию в «Файлы» или iCloud Drive — пригодится при смене телефона. Ключ Gemini в копию не попадает.': 'All data is stored only in this app on your phone. Save a copy to Files or iCloud Drive now and then — handy when you change phones. The Gemini key is not included.',
   'Сохранить копию': 'Save a copy', 'Восстановить из файла': 'Restore from file', 'Заменить все текущие данные данными из файла?': 'Replace all current data with the data from the file?',
   'Данные восстановлены': 'Data restored', 'Не удалось сохранить данные:': 'Could not save data:', 'Это не резервная копия Workout Companion': 'This is not a Workout Companion backup',
-  'Язык': 'Language',
+  'Язык': 'Language', 'Фон': 'Background', 'Однотонный': 'Solid', 'Цветной': 'Colorful',
   // ошибки Gemini
   'Добавьте ключ Gemini API в разделе «Ещё» → «Настройки»': 'Add a Gemini API key in «More» → «Settings»',
   'Ключ Gemini не подходит. Проверьте его в настройках.': 'The Gemini key is invalid. Check it in Settings.',

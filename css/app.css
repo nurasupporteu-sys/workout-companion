@@ -18,6 +18,7 @@
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
   --bg0: #f2f3f7;
+  --blob1: #7fb2ff; --blob2: #ffb0d6; --blob3: #8eeccb; --blob4: #ffd08f;
   color-scheme: light;
 }
 [data-theme="dark"] {
@@ -30,6 +31,7 @@
   --fill: rgba(255, 255, 255, .08);
   --fill2: rgba(255, 255, 255, .14);
   --bg0: #07080c;
+  --blob1: #2756c9; --blob2: #7a2a86; --blob3: #127a63; --blob4: #8a4a12;
   color-scheme: dark;
 }
 
@@ -46,6 +48,16 @@ body {
 body::before {
   content: ''; position: fixed; inset: -20%; z-index: -1; pointer-events: none;
   background: var(--bg0);
+}
+/* Вариант «Цветной» (Настройки → Фон): прежние цветные пятна под стеклом */
+[data-bg="color"] body::before {
+  background:
+    radial-gradient(45% 34% at 14% 12%, var(--blob1), transparent 72%),
+    radial-gradient(40% 32% at 92% 30%, var(--blob2), transparent 72%),
+    radial-gradient(46% 36% at 16% 72%, var(--blob3), transparent 72%),
+    radial-gradient(42% 34% at 90% 94%, var(--blob4), transparent 72%),
+    var(--bg0);
+  filter: saturate(115%);
 }
 body.has-timer { padding-bottom: calc(var(--tabbar) + var(--safe-b) + 110px); }
 body.noscroll { overflow: hidden; }
@@ -532,3 +544,12 @@ body:not([data-tab="coach"]) .composer { display: none; }
 .meal.folded .meal-body { grid-template-rows: 0fr; }
 .meal.folded .meal-body .entry { opacity: 0; transform: translateY(-10px) scale(.98); transition-delay: 0s; transition-duration: .25s, .45s; }
 @media (prefers-reduced-motion: reduce) { .meal-body, .fold-chev { transition: none; } }
+
+/* Шапка тренера закреплена сверху, чат прокручивается под ней */
+.view[data-view="coach"] > .top {
+  position: sticky; top: 0; z-index: 30;
+  margin: calc(-1 * (var(--safe-t) + 6px)) -14px 6px; padding: calc(var(--safe-t) + 14px) 18px 12px;
+  background: color-mix(in srgb, var(--bg0) 72%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+  border-bottom: 1px solid var(--line);
+}

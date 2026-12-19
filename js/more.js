@@ -234,6 +234,9 @@ function settings() {
     <h3>Тема</h3>
     <div class="seg" data-theme>${[['system', 'Системная'], ['light', 'Светлая'], ['dark', 'Тёмная']].map(([v, l]) => `<button data-v="${v}" class="${st.theme === v ? 'on' : ''}">${l}</button>`).join('')}</div>
 
+    <h3>Фон</h3>
+    <div class="seg" data-bg>${[['plain', 'Однотонный'], ['color', 'Цветной']].map(([v, l]) => `<button data-v="${v}" class="${(st.bg || 'plain') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+
     <h3>Язык</h3>
     <div class="seg" data-lang data-notr>${[['ru', 'Русский'], ['en', 'English']].map(([v, l]) => `<button data-v="${v}" class="${LANG === v ? 'on' : ''}">${l}</button>`).join('')}</div>
 
@@ -260,6 +263,10 @@ function settings() {
   s.el.querySelectorAll('[data-lang] button').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.v === LANG) return;
     st.lang = b.dataset.v; saveNow(); location.reload();
+  }));
+  s.el.querySelectorAll('[data-bg] button').forEach((b) => b.addEventListener('click', () => {
+    st.bg = b.dataset.v; applyTheme(); save();
+    s.el.querySelectorAll('[data-bg] button').forEach((x) => x.classList.toggle('on', x === b));
   }));
   s.el.querySelectorAll('[data-theme] button').forEach((b) => b.addEventListener('click', () => {
     st.theme = b.dataset.v; applyTheme(); save();
