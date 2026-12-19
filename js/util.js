@@ -150,7 +150,7 @@ function swipeToClose(wrap, close) {
     }
     e.preventDefault();
     const d = Math.max(0, dy - 8);
-    sh.style.transform = `translateY(${d}px)`;
+    sh.style.transform = `translateY(calc(var(--cdiff, 0px) + ${d}px))`;
     bg.style.opacity = String(Math.max(0, 1 - d / 500));
   }, { passive: false });
 

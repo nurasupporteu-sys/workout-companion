@@ -81,11 +81,13 @@ export function searchFoods(q) {
   }
   return scored.sort((a, b) => b[0] - a[0]).slice(0, 40).map((x) => x[1]);
 }
-function recentFoods() {
+// Недавние продукты; с meal — только те, что ели именно в этот приём пищи
+function recentFoods(meal) {
   const seen = new Set(), out = [];
   const days = Object.keys(state.diary).sort().reverse().slice(0, 30);
   for (const d of days) {
     for (const e of [...state.diary[d]].reverse()) {
+      if (meal && e.meal !== meal) continue;
       if (seen.has(e.foodId)) continue;
       seen.add(e.foodId);
       const f = foodById(e.foodId);
@@ -376,7 +378,7 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi }) {
   const draw = () => {
     const text = q.value.trim();
     if (!text) {
-      const rec = recentFoods();
+      const rec = recentFoods(meal);
       const mine = Object.values(state.foods).filter((f) => !rec.some((r) => r.food.id === f.id)).slice(0, 30);
       list.innerHTML = (rec.length ? `<h3>Недавние${multi ? '<small>«+» — отметить, затем добавить всё разом</small>' : ''}</h3>${rec.map((r) => R(r.food, r.lastG)).join('')}` : '') +
         (mine.length ? `<h3>Мои продукты</h3>${mine.map((f) => R(f)).join('')}` : '') +
@@ -430,20 +432,15 @@ function openAdd(meal) {
 function compactSheet(body, list, q) {
   const sh = body.closest('.sheet');
   let compact = true;
-  sh.classList.add('compact');
   const pad = parseFloat(getComputedStyle(body).paddingBottom) || 20;
-  sh.style.height = Math.round(list.offsetTop + pad + 4) + 'px';
+  const diff = Math.max(0, sh.offsetHeight - Math.round(list.offsetTop + pad + 4));
+  sh.style.setProperty('--cdiff', diff + 'px');
+  sh.classList.add('cx', 'compact');
   const expand = () => {
     if (!compact) return;
     compact = false;
-    const from = sh.offsetHeight;
     sh.classList.remove('compact');
-    sh.style.height = '';
-    const to = sh.offsetHeight;
-    sh.style.height = from + 'px';
-    void sh.offsetHeight;
-    sh.style.height = to + 'px';
-    setTimeout(() => { sh.style.height = ''; }, 560);
+    sh.style.setProperty('--cdiff', '0px');
   };
   // нажатие на поиск в компактном виде: не даём полю получить фокус (без клавиатуры), только раскрываем
   const tapSearch = (e) => { if (!compact) return; e.preventDefault(); q.blur(); expand(); };
