@@ -6,7 +6,8 @@ import { dayTotals } from './nutrition.js';
 import * as Strength from './strength.js';
 import * as Running from './running.js';
 import * as Media from './media.js';
-import { esc, todayKey, r0, toast, confirmSheet } from './util.js';
+import * as MediaStore from './mediastore.js';
+import { esc, todayKey, r0, toast, confirmSheet, sheet } from './util.js';
 
 let root = null;
 let busy = false;
@@ -74,6 +75,7 @@ export function render(el) {
   root.querySelector('[data-send]').addEventListener('click', () => send(input.value));
   root.querySelector('[data-attach]').addEventListener('click', attach);
   drawPending();
+  root.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => view(b.dataset.view)));
   root.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => send(b.dataset.q)));
   root.querySelectorAll('[data-undo]').forEach((b) => b.addEventListener('click', async () => {
     const m = state.chat.find((x) => String(x.ts) === b.dataset.undo);
@@ -84,16 +86,30 @@ export function render(el) {
   }));
   const clr = root.querySelector('[data-clear]');
   clr && clr.addEventListener('click', async () => {
-    if (await confirmSheet('Очистить историю чата?', 'Очистить')) { state.chat = []; save(); render(); }
+    if (await confirmSheet('Очистить историю чата? Прикреплённые файлы тоже удалятся.', 'Очистить')) { state.chat = []; save(); MediaStore.clear().catch(() => {}); render(); }
   });
   requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
 }
 
 function mediaHtml(m) {
   if (!m.media || !m.media.length) return '';
-  return `<div class="msg-media">${m.media.map((a) => a.thumb
-    ? `<span class="thumb ${a.kind}"><img src="${a.thumb}" alt=""></span>`
-    : `<span class="thumb file">📄<small>${esc(a.label)}</small></span>`).join('')}</div>`;
+  return `<div class="msg-media">${m.media.map((a, i) => `<button class="thumb ${a.kind}${a.thumb ? '' : ' file'}" data-view="${m.ts}:${i}" aria-label="Открыть ${esc(a.label)}">${a.thumb
+    ? `<img src="${a.thumb}" alt="">`
+    : `📄<small>${esc(a.label)}</small>`}</button>`).join('')}</div>`;
+}
+
+// Просмотр вложения: фото, видео или PDF из IndexedDB
+async function view(key) {
+  let rec = null;
+  try { rec = await MediaStore.get(key); } catch {}
+  if (!rec) return toast('Файл не сохранился на телефоне — остался только значок', 3500);
+  const url = URL.createObjectURL(rec.blob);
+  const t = rec.type || rec.blob.type || '';
+  const body = t.startsWith('image/') ? `<img class="viewer-img" src="${url}" alt="">`
+    : t.startsWith('video/') || /\.(mov|mp4|m4v|webm)$/i.test(rec.name || '') ? `<video class="viewer-video" src="${url}" controls playsinline autoplay></video>`
+    : `<iframe class="viewer-pdf" src="${url}" title="PDF"></iframe>
+       <a class="btn ghost block" href="${url}" target="_blank" rel="noopener">Открыть ${esc(rec.name || 'PDF')} целиком</a>`;
+  sheet(`<h2 class="viewer-title">${esc(rec.name || 'Вложение')}</h2>${body}`, { tall: true, onClose: () => setTimeout(() => URL.revokeObjectURL(url), 1000) });
 }
 
 function drawPending() {
@@ -112,7 +128,7 @@ async function attach() {
     const slot = { loading: true };
     pending.push(slot); drawPending();
     try {
-      Object.assign(slot, await Media.prepare(f), { loading: false });
+      Object.assign(slot, await Media.prepare(f), { loading: false, file: f });
     } catch (e) {
       pending.splice(pending.indexOf(slot), 1);
       toast(e.message, 4000);
@@ -189,6 +205,10 @@ async function send(text) {
     busy = false; save(); render();
     root.querySelector('[data-input]').value = text;
     return;
+  }
+  // Сообщение ушло — сохраняем оригиналы файлов, чтобы их можно было пересмотреть
+  for (const [i, f] of files.entries()) {
+    if (f.file) MediaStore.put(`${ts}:${i}`, { blob: f.file, name: f.file.name, type: f.file.type }).catch(() => toast('Не хватило места, чтобы сохранить файл', 3500));
   }
   busy = false; save();
   if (root.isConnected) render();
