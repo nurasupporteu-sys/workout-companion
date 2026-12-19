@@ -60,7 +60,6 @@ export function render(el) {
       ${busy ? '<div class="msg model typing"><span></span><span></span><span></span></div>' : ''}
     </div>
     <div class="composer">
-      <label class="ctx-toggle"><input type="checkbox" data-ctx ${state.settings.shareContext ? 'checked' : ''}> мои данные</label>
       <textarea data-input rows="1" placeholder="Вопрос тренеру…"></textarea>
       <button class="send" data-send aria-label="Отправить" ${busy ? 'disabled' : ''}>↑</button>
     </div>`;
@@ -68,7 +67,6 @@ export function render(el) {
   const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; };
   input.addEventListener('input', grow);
   root.querySelector('[data-send]').addEventListener('click', () => send(input.value));
-  root.querySelector('[data-ctx]').addEventListener('change', (e) => { state.settings.shareContext = e.target.checked; save(); });
   root.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => send(b.dataset.q)));
   root.querySelectorAll('[data-undo]').forEach((b) => b.addEventListener('click', async () => {
     const m = state.chat.find((x) => String(x.ts) === b.dataset.undo);

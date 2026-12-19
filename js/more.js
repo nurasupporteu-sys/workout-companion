@@ -230,7 +230,7 @@ function settings() {
   const st = state.settings;
   const s = sheet(`<h2>Настройки</h2>
     <h3>Тема</h3>
-    <div class="seg" data-theme>${[['system', 'Как в системе'], ['light', 'Светлая'], ['dark', 'Тёмная']].map(([v, l]) => `<button data-v="${v}" class="${st.theme === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="seg" data-theme>${[['system', 'Системная'], ['light', 'Светлая'], ['dark', 'Тёмная']].map(([v, l]) => `<button data-v="${v}" class="${st.theme === v ? 'on' : ''}">${l}</button>`).join('')}</div>
 
     <h3>Тренировки</h3>
     <label class="field"><span>Отдых между упражнениями, сек</span><input data-rb inputmode="numeric" value="${st.restBetween}"></label>
@@ -244,6 +244,10 @@ function settings() {
       <p class="muted small">Ключ хранится только на этом телефоне и не попадает в резервную копию. На бесплатном тарифе Google может использовать запросы для улучшения моделей и есть лимиты в минуту/день.</p>
     </details>
     <label class="field"><span>Модель</span><select data-model><option value="${esc(st.geminiModel)}">${esc(st.geminiModel || 'выбрать автоматически')}</option></select></label>
+    <label class="switch-row">
+      <span>Передавать Тренеру мои данные<small>Цель, вес, съеденное за сегодня, последние тренировки и пробежки — для персональных советов</small></span>
+      <input type="checkbox" class="switch" data-share ${st.shareContext ? 'checked' : ''}>
+    </label>
     <button class="btn ghost block" data-check>Проверить ключ и загрузить модели</button>
     <p class="hint" data-status></p>
     <button class="btn primary block" data-save>Сохранить</button>`, { tall: true });
@@ -272,6 +276,7 @@ function settings() {
     st.geminiKey = s.el.querySelector('[data-key]').value.trim();
     st.geminiModel = s.el.querySelector('[data-model]').value;
     st.restBetween = Math.max(0, r0(num(s.el.querySelector('[data-rb]').value))) || 180;
+    st.shareContext = s.el.querySelector('[data-share]').checked;
     save(); s.close(); toast('Сохранено'); render();
   });
 }

@@ -37,7 +37,10 @@ function merge(def, val) {
 export const state = (() => {
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? merge(DEFAULTS(), JSON.parse(raw)) : DEFAULTS();
+    const st = raw ? merge(DEFAULTS(), JSON.parse(raw)) : DEFAULTS();
+    // Переключатель «мои данные» переехал из чата в настройки: один раз включаем его по умолчанию
+    if (!st.settings.shareMoved) { st.settings.shareContext = true; st.settings.shareMoved = true; }
+    return st;
   } catch {
     return DEFAULTS();
   }
