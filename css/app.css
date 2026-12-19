@@ -436,10 +436,12 @@ body:not([data-tab="coach"]) .composer { display: none; }
 .view.enter-l { animation: viewInL .38s cubic-bezier(.2, .8, .25, 1); }
 @keyframes viewInR { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
 /* у тренера внутри закреплённое поле ввода: сдвиг (transform) сбил бы его, поэтому только проявление */
-.view[data-view=coach].enter-r, .view[data-view=coach].enter-l { animation-name: viewFade; }
+/* прозрачность на всём экране ломает размытие стекла у островка (WebKit), поэтому проявляем каждый блок по отдельности */
+.view[data-view=coach].enter-r, .view[data-view=coach].enter-l { animation: none; }
+.view[data-view=coach].enter-r > *, .view[data-view=coach].enter-l > * { animation: viewFade .38s cubic-bezier(.2, .8, .25, 1); }
 @keyframes viewFade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes viewInL { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .tab-pill { transition: none; } .view.enter-r, .view.enter-l, .tabbar button.on svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .tab-pill { transition: none; } .view.enter-r, .view.enter-l, .view.enter-r > *, .view.enter-l > *, .tabbar button.on svg { animation: none; } }
 
 /* Уведомление */
 #toast { position: fixed; left: 50%; top: calc(var(--safe-t) + 12px); transform: translate(-50%, calc(-100% - var(--safe-t) - 40px)); opacity: 0; visibility: hidden; background: var(--glass-strong); color: var(--text);
