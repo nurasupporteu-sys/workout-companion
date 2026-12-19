@@ -13,17 +13,17 @@ export function render(el) {
   root.innerHTML = `
     <header class="top"><h1>Ещё</h1></header>
     <section class="card menu">
-      <button data-go="goals"><span>🎯</span>Цели и норма<small>${r0(state.profile.kcal)} ккал</small></button>
-      <button data-go="weight"><span>⚖️</span>Вес тела<small>${lastW ? fmt1(lastW.kg) + ' кг' : ''}</small></button>
-      <button data-go="recipes"><span>🍲</span>Рецепты<small>${Object.values(state.foods).filter((f) => f.src === 'recipe').length || ''}</small></button>
-      <button data-go="foods"><span>🗂</span>Мои продукты<small>${Object.values(state.foods).filter((f) => f.src !== 'recipe').length || ''}</small></button>
+      <button data-go="goals"><span class="mi" style="--c:#ff5f57"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.2"/><circle cx="12" cy="12" r="0.9" fill="currentColor"/></svg></span>Цели и норма<small>${r0(state.profile.kcal)} ккал</small></button>
+      <button data-go="weight"><span class="mi" style="--c:#30b0c7"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4.5"/><path d="M8.2 10.2a5 5 0 0 1 7.6 0"/><path d="M12 10.6l1.4-2"/></svg></span>Вес тела<small>${lastW ? fmt1(lastW.kg) + ' кг' : ''}</small></button>
+      <button data-go="recipes"><span class="mi" style="--c:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 11h15v2.5a6 6 0 0 1-6 6h-3a6 6 0 0 1-6-6z"/><path d="M3 11h18"/><path d="M9 4.5c-.8 1 .8 2 0 3M12.5 4.5c-.8 1 .8 2 0 3"/></svg></span>Рецепты<small>${Object.values(state.foods).filter((f) => f.src === 'recipe').length || ''}</small></button>
+      <button data-go="foods"><span class="mi" style="--c:#34c759"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 8.5 12 4.5l7.5 4v7L12 19.5l-7.5-4z"/><path d="M4.5 8.5 12 12.5l7.5-4M12 12.5v7"/></svg></span>Мои продукты<small>${Object.values(state.foods).filter((f) => f.src !== 'recipe').length || ''}</small></button>
     </section>
     <section class="card menu">
-      <button data-go="settings"><span>⚙️</span>Настройки<small>${G.hasKey() ? '' : 'нужен ключ Gemini'}</small></button>
-      <button data-go="backup"><span>💾</span>Резервная копия<small></small></button>
+      <button data-go="settings"><span class="mi" style="--c:#8e8e93"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.8"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"/><circle cx="12" cy="12" r="6"/></svg></span>Настройки<small>${G.hasKey() ? '' : 'нужен ключ Gemini'}</small></button>
+      <button data-go="backup"><span class="mi" style="--c:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 18.5a4 4 0 0 1-.6-7.95 5.5 5.5 0 0 1 10.6 1.45 3.3 3.3 0 0 1-.5 6.5z"/><path d="M12 16v-5M9.8 13l2.2-2.2 2.2 2.2"/></svg></span>Резервная копия<small></small></button>
     </section>
     <section class="card menu">
-      <button data-go="mealphoto"><span>✨</span>Оценить фото еды<small>экспериментально</small></button>
+      <button data-go="mealphoto"><span class="mi" style="--c:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a2 2 0 0 1 2-2h1.6l1.4-2h6l1.4 2H18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.2"/><path d="M18.5 3.2v2.6M17.2 4.5h2.6" /></svg></span>Оценить фото еды<small>экспериментально</small></button>
     </section>
     <p class="muted small center">Workout Companion · данные хранятся только на этом телефоне</p>`;
   const go = { goals, weight, recipes, foods: myFoods, settings, backup, mealphoto };
