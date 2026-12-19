@@ -30,6 +30,10 @@ function movePill(instant) {
 }
 window.addEventListener('resize', () => movePill(true));
 
+// Шапки-островки: проявляются, как только экран прокручен от самого верха
+const markScrolled = () => document.body.classList.toggle('scrolled', window.scrollY > 4);
+window.addEventListener('scroll', markScrolled, { passive: true });
+
 function show(tab) {
   if (!TABS[tab]) tab = 'food';
   const order = Object.keys(TABS), dir = current ? Math.sign(order.indexOf(tab) - order.indexOf(current)) : 0;
@@ -47,6 +51,7 @@ function show(tab) {
   document.body.dataset.tab = tab;
   TABS[tab].render(document.querySelector(`.view[data-view="${tab}"]`));
   if (tab !== 'coach') window.scrollTo(0, 0);
+  markScrolled();
   history.replaceState(null, '', '#' + tab);
 }
 

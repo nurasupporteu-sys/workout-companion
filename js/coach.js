@@ -51,7 +51,7 @@ export function render(el) {
   root = el || root;
   const msgs = state.chat;
   root.innerHTML = `
-    <header class="top coach-top">
+    <header class="top coach-top island-hdr">
       <span class="coach-ava${G.hasKey() ? ' live' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg></span>
       <div class="grow coach-title"><h1>Тренер</h1><small>${!G.hasKey() ? 'нужен ключ Gemini' : busy ? 'печатает…' : 'Gemini · на связи'}</small></div>
       ${msgs.length ? `<button class="icon-btn sm" data-clear aria-label="Очистить чат">${icon('trash')}</button>` : ''}

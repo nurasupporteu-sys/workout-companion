@@ -113,7 +113,7 @@ export function render(el) {
     </div>`;
 
   root.innerHTML = `
-    <header class="top">
+    <header class="top island-hdr">
       <button class="icon-btn" data-day="-1" aria-label="Предыдущий день">${icon('chevL')}</button>
       ${streakButton()}
       <h1 class="day-title" data-today>${prettyDate(day)}</h1>
