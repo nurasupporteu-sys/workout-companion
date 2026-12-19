@@ -1,3 +1,4 @@
+import { isEn } from './i18n.js';
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -45,7 +46,7 @@ export function num(v) {
 }
 export function r0(n) { return Math.round(n); }
 export function r1(n) { return Math.round(n * 10) / 10; }
-export function fmt1(n) { return String(r1(n)).replace('.', ','); }
+export function fmt1(n) { return isEn ? String(r1(n)) : String(r1(n)).replace('.', ','); }
 
 // Время: "20" -> 1200 сек, "20:30" -> 1230, "1:05:00" -> 3900
 export function parseDuration(s) {

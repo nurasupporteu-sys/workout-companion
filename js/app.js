@@ -1,5 +1,7 @@
 import { state } from './store.js';
 import { applyTheme } from './theme.js';
+import { startI18n } from './i18n.js';
+startI18n();
 import * as Nutrition from './nutrition.js';
 import * as Strength from './strength.js';
 import * as Running from './running.js';

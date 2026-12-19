@@ -28,7 +28,8 @@ const DEFAULTS = () => ({
 
 function merge(def, val) {
   if (val === undefined || val === null) return def;
-  if (Array.isArray(def) || typeof def !== 'object') return val;
+  // def === null (напр. activeWorkout) — берём сохранённое как есть, иначе def[k] упадёт
+  if (def === null || Array.isArray(def) || typeof def !== 'object') return val;
   const out = { ...def };
   for (const k of Object.keys(val)) out[k] = merge(def[k], val[k]);
   return out;
@@ -41,7 +42,10 @@ export const state = (() => {
     // Переключатель «мои данные» переехал из чата в настройки: один раз включаем его по умолчанию
     if (!st.settings.shareMoved) { st.settings.shareContext = true; st.settings.shareMoved = true; }
     return st;
-  } catch {
+  } catch (e) {
+    // Не смогли прочитать — сохраняем сырые данные отдельно, чтобы их не затёрло пустым состоянием
+    try { const raw = localStorage.getItem(KEY); if (raw) localStorage.setItem(KEY + '-broken-' + Date.now(), raw); } catch {}
+    console.error('state load failed', e);
     return DEFAULTS();
   }
 })();

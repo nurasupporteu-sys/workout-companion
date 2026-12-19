@@ -1,6 +1,7 @@
 // Вкладка «Силовые»: шаблоны (программа), активная тренировка, подходы, суперсеты, таймер отдыха.
 import { state, save } from './store.js';
 import { icon } from './icons.js';
+import { trName } from './i18n.js';
 import { BASE_EXERCISES, MUSCLE_GROUPS } from './exercises.js';
 import { $, esc, uid, todayKey, prettyDate, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast, vibrate, fmtDuration } from './util.js';
 import * as Timer from './timer.js';
@@ -28,7 +29,7 @@ function pickExercise(onPick) {
   const list = s.el.querySelector('[data-list]');
   const draw = () => {
     const q = norm(s.el.querySelector('[data-q]').value.trim());
-    const items = allExercises().filter((e) => !q || norm(e.name).includes(q));
+    const items = allExercises().filter((e) => !q || norm(e.name).includes(q) || norm(trName(e.name)).includes(q));
     const groups = [...new Set([...MUSCLE_GROUPS, ...items.map((e) => e.group)])];
     list.innerHTML = groups.map((g) => {
       const xs = items.filter((e) => e.group === g);

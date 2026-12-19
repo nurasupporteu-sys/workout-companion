@@ -2,6 +2,7 @@
 // читать дневник, записывать еду, раскладывать её по приёмам пищи, записывать бег и вес,
 // создавать шаблоны тренировок из программы, менять цели.
 import { state, save, saveNow } from './store.js';
+import { isEn } from './i18n.js';
 import { MEALS, addEntryOn, calc, foodById, searchFoods, saveFood, dayTotals } from './nutrition.js';
 import { allExercises, exById } from './strength.js';
 import { MUSCLE_GROUPS } from './exercises.js';
@@ -349,7 +350,7 @@ export function undo(tag) {
 export function systemPrompt(contextText) {
   const now = new Date();
   const wd = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'][now.getDay()];
-  return `Ты — персональный тренер и нутрициолог внутри приложения Workout Companion. Отвечай по-русски, коротко и по делу, списками где уместно.
+  return `Ты — персональный тренер и нутрициолог внутри приложения Workout Companion. ${isEn ? 'Отвечай по-английски (always reply in English)' : 'Отвечай по-русски'}, коротко и по делу, списками где уместно.
 Сейчас ${todayKey(now)} (${wd}), ${now.toTimeString().slice(0, 5)}.
 
 Ты можешь не только советовать, но и работать с данными приложения через функции:

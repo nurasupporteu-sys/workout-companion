@@ -1,9 +1,10 @@
 // Вкладка «Ещё»: цели, вес, рецепты, мои продукты, фото еды, настройки, резервная копия.
-import { state, save, exportData, importData } from './store.js';
+import { state, save, saveNow, exportData, importData } from './store.js';
 import { icon } from './icons.js';
 import * as G from './gemini.js';
 import { MEALS, pickFood, customFood, saveFood, calc, photoFlow } from './nutrition.js';
 import { applyTheme } from './theme.js';
+import { LANG } from './i18n.js';
 import { esc, uid, todayKey, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast } from './util.js';
 
 let root = null;
@@ -233,6 +234,9 @@ function settings() {
     <h3>Тема</h3>
     <div class="seg" data-theme>${[['system', 'Системная'], ['light', 'Светлая'], ['dark', 'Тёмная']].map(([v, l]) => `<button data-v="${v}" class="${st.theme === v ? 'on' : ''}">${l}</button>`).join('')}</div>
 
+    <h3>Язык</h3>
+    <div class="seg" data-lang data-notr>${[['ru', 'Русский'], ['en', 'English']].map(([v, l]) => `<button data-v="${v}" class="${LANG === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+
     <h3>Тренировки</h3>
     <label class="field"><span>Отдых между упражнениями, сек</span><input data-rb inputmode="numeric" value="${st.restBetween}"></label>
 
@@ -253,6 +257,10 @@ function settings() {
     <p class="hint" data-status></p>
     <button class="btn primary block" data-save>Сохранить</button>`, { tall: true });
 
+  s.el.querySelectorAll('[data-lang] button').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.v === LANG) return;
+    st.lang = b.dataset.v; saveNow(); location.reload();
+  }));
   s.el.querySelectorAll('[data-theme] button').forEach((b) => b.addEventListener('click', () => {
     st.theme = b.dataset.v; applyTheme(); save();
     s.el.querySelectorAll('[data-theme] button').forEach((x) => x.classList.toggle('on', x === b));

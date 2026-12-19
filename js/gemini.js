@@ -1,5 +1,6 @@
 // Работа с Gemini API напрямую с телефона. Ключ хранится только в localStorage.
 import { state, save } from './store.js';
+import { isEn } from './i18n.js';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const FALLBACK_MODEL = 'gemini-2.5-flash';
@@ -134,7 +135,7 @@ export async function readLabel(b64) {
   return { name: r.name || '', ...per100, servingG: r.perServing?.g || null };
 }
 
-const ESTIMATE_JSON = `Верни JSON: {"items":[{"name":"название по-русски","g": масса в граммах,"kcal": ккал на всю массу,"p": белки г на всю массу,"f": жиры г,"c": углеводы г}]}. Если масса не указана — оцени типичную порцию.`;
+const ESTIMATE_JSON = `Верни JSON: {"items":[{"name":"${isEn ? 'name in English' : 'название по-русски'}","g": масса в граммах,"kcal": ккал на всю массу,"p": белки г на всю массу,"f": жиры г,"c": углеводы г}]}. Если масса не указана — оцени типичную порцию.`;
 
 // 2) Описание еды текстом -> список позиций (приблизительно)
 export async function estimateText(text) {
@@ -160,7 +161,7 @@ export async function estimatePhoto(b64, hint) {
 
 // 4) Чат-тренер
 export async function chat(history, contextText) {
-  const system = `Ты — персональный тренер и нутрициолог в приложении Workout Companion. Отвечай по-русски, коротко и по делу, списками где уместно. Даёшь советы по технике упражнений в зале, программе тренировок, беговым тренировкам и питанию для набора массы. Если вопрос касается боли или травмы — советуй обратиться к врачу. Не выдумывай данные пользователя.${contextText ? '\n\nДанные пользователя из приложения:\n' + contextText : ''}`;
+  const system = `Ты — персональный тренер и нутрициолог в приложении Workout Companion. ${isEn ? 'Отвечай по-английски (in English)' : 'Отвечай по-русски'}, коротко и по делу, списками где уместно. Даёшь советы по технике упражнений в зале, программе тренировок, беговым тренировкам и питанию для набора массы. Если вопрос касается боли или травмы — советуй обратиться к врачу. Не выдумывай данные пользователя.${contextText ? '\n\nДанные пользователя из приложения:\n' + contextText : ''}`;
   const contents = history.slice(-30).map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
   return generate({ system, contents, temperature: 0.7 });
 }

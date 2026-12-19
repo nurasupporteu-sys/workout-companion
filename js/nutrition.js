@@ -2,6 +2,7 @@
 import { state, save } from './store.js';
 import { icon } from './icons.js';
 import { BASE_FOODS } from './foods.js';
+import { trName } from './i18n.js';
 import * as G from './gemini.js';
 import {
   $, esc, uid, todayKey, shiftKey, prettyDate, shortDate, num, r0, r1, fmt1,
@@ -70,7 +71,7 @@ export function searchFoods(q) {
   if (!words.length) return [];
   const scored = [];
   for (const f of allFoods()) {
-    const name = norm(f.name), hay = name + ' ' + norm(f.alt || '');
+    const name = norm(f.name), hay = name + ' ' + norm(f.alt || '') + ' ' + norm(trName(f.name));
     if (!words.every((w) => hay.includes(w))) continue;
     let s = f.src === 'base' ? 0 : 10;               // свои продукты выше
     if (name.startsWith(words[0])) s += 5;
