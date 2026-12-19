@@ -1,0 +1,82 @@
+// Хранилище: всё лежит в localStorage на телефоне под одним ключом.
+const KEY = 'workout-companion-v1';
+
+const DEFAULTS = () => ({
+  v: 1,
+  settings: {
+    theme: 'system',          // system | light | dark
+    geminiKey: '',
+    geminiModel: '',
+    shareContext: true,       // передавать Gemini ваши данные
+    restBetween: 180,         // отдых между упражнениями, сек
+  },
+  profile: {
+    sex: 'm', age: 25, height: 180, weight: 75, activity: 1.55, goal: 'gain',
+    // цели на день; manual = true — пользователь поправил вручную
+    kcal: 3400, p: 150, f: 90, c: 490, manual: true,
+  },
+  foods: {},        // свои продукты: id -> {id,name,kcal,p,f,c,src,barcode,recipe}
+  diary: {},        // 'YYYY-MM-DD' -> [{id,meal,foodId,name,g,kcal,p,f,c,approx}]
+  weights: [],      // [{date, kg}]
+  exercises: {},    // свои упражнения: id -> {id,name,group}
+  templates: [],    // шаблоны тренировок
+  workouts: [],     // завершённые и текущая тренировки
+  activeWorkout: null,
+  runs: [],         // [{id,date,timeSec,paceSec,distKm,mode,note}]
+  chat: [],         // [{role:'user'|'model', text, ts}]
+});
+
+function merge(def, val) {
+  if (val === undefined || val === null) return def;
+  if (Array.isArray(def) || typeof def !== 'object') return val;
+  const out = { ...def };
+  for (const k of Object.keys(val)) out[k] = merge(def[k], val[k]);
+  return out;
+}
+
+export const state = (() => {
+  try {
+    const raw = localStorage.getItem(KEY);
+    return raw ? merge(DEFAULTS(), JSON.parse(raw)) : DEFAULTS();
+  } catch {
+    return DEFAULTS();
+  }
+})();
+
+let timer = null;
+export function save() {
+  clearTimeout(timer);
+  timer = setTimeout(saveNow, 150);
+}
+export function saveNow() {
+  clearTimeout(timer);
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state));
+  } catch (e) {
+    alert('Не удалось сохранить данные: ' + e.message);
+  }
+}
+window.addEventListener('pagehide', saveNow);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveNow();
+});
+
+export function exportData() {
+  const copy = JSON.parse(JSON.stringify(state));
+  copy.settings.geminiKey = ''; // ключ в резервную копию не кладём
+  return JSON.stringify(copy, null, 1);
+}
+
+export function importData(text) {
+  const data = JSON.parse(text);
+  if (!data || data.v !== 1) throw new Error('Это не резервная копия Workout Companion');
+  const key = state.settings.geminiKey;
+  const fresh = merge(DEFAULTS(), data);
+  for (const k of Object.keys(state)) delete state[k];
+  Object.assign(state, fresh);
+  if (!state.settings.geminiKey) state.settings.geminiKey = key;
+  saveNow();
+}
+
+// Просим браузер не удалять данные при нехватке места
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

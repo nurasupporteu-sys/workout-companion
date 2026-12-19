@@ -1,0 +1,148 @@
+// Работа с Gemini API напрямую с телефона. Ключ хранится только в localStorage.
+import { state, save } from './store.js';
+
+const BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const FALLBACK_MODEL = 'gemini-2.5-flash';
+
+export function hasKey() {
+  return !!state.settings.geminiKey;
+}
+
+async function call(path, body) {
+  const key = state.settings.geminiKey;
+  if (!key) throw new Error('Добавьте ключ Gemini API в разделе «Ещё» → «Настройки»');
+  const res = await fetch(BASE + path, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = data?.error?.message || res.statusText;
+    if (res.status === 400 && /API key/i.test(msg)) throw new Error('Ключ Gemini не подходит. Проверьте его в настройках.');
+    if (res.status === 429) throw new Error('Лимит запросов Gemini исчерпан, попробуйте чуть позже.');
+    throw new Error('Gemini: ' + msg);
+  }
+  return data;
+}
+
+// Список моделей, которые умеют generateContent, — для выбора в настройках
+export async function listModels() {
+  const out = [];
+  let token = '';
+  do {
+    const data = await call('/models?pageSize=100' + (token ? '&pageToken=' + encodeURIComponent(token) : ''));
+    for (const m of data.models || []) {
+      if ((m.supportedGenerationMethods || []).includes('generateContent')) {
+        out.push({ id: m.name.replace(/^models\//, ''), label: m.displayName || m.name });
+      }
+    }
+    token = data.nextPageToken;
+  } while (token);
+  return out;
+}
+
+// Выбираем самую новую стабильную «flash»-модель: быстрая и дешёвая, умеет фото
+export function pickDefaultModel(models) {
+  const ok = models.filter((m) => /^gemini-[\d.]+-flash$/.test(m.id) ||
+    /^gemini-[\d.]+-flash-\d{3}$/.test(m.id));
+  const ver = (id) => parseFloat(id.match(/gemini-([\d.]+)/)[1]);
+  ok.sort((a, b) => ver(b.id) - ver(a.id));
+  if (ok[0]) return ok[0].id;
+  const any = models.find((m) => /flash/.test(m.id) && !/(lite|image|tts|live|audio|thinking)/.test(m.id));
+  return any ? any.id : FALLBACK_MODEL;
+}
+
+async function model() {
+  if (state.settings.geminiModel) return state.settings.geminiModel;
+  try {
+    const m = pickDefaultModel(await listModels());
+    state.settings.geminiModel = m;
+    save();
+    return m;
+  } catch {
+    return FALLBACK_MODEL;
+  }
+}
+
+function textOf(data) {
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  const t = parts.filter((p) => !p.thought).map((p) => p.text || '').join('');
+  if (!t) {
+    const reason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason;
+    throw new Error('Gemini не дал ответа' + (reason ? ` (${reason})` : ''));
+  }
+  return t;
+}
+
+export async function generate({ system, contents, json = false, temperature }) {
+  const body = { contents };
+  if (system) body.systemInstruction = { parts: [{ text: system }] };
+  body.generationConfig = {};
+  if (json) body.generationConfig.responseMimeType = 'application/json';
+  if (temperature !== undefined) body.generationConfig.temperature = temperature;
+  const data = await call(`/models/${await model()}:generateContent`, body);
+  const text = textOf(data);
+  if (!json) return text;
+  try {
+    return JSON.parse(text.replace(/^```(json)?|```$/g, '').trim());
+  } catch {
+    throw new Error('Gemini вернул ответ в неожиданном формате, попробуйте ещё раз');
+  }
+}
+
+const image = (b64) => ({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
+
+// 1) Фото этикетки -> КБЖУ на 100 г
+export async function readLabel(b64) {
+  const r = await generate({
+    json: true,
+    temperature: 0,
+    system: 'Ты распознаёшь таблицы пищевой ценности на упаковках продуктов (чешский, украинский, английский, немецкий, польский языки). Отвечай только JSON.',
+    contents: [{
+      role: 'user',
+      parts: [image(b64), { text: `Найди на фото пищевую ценность и верни JSON:
+{"name": "название продукта и бренд, если видно, на языке упаковки", "per100": {"kcal": число, "p": белки г, "f": жиры г, "c": углеводы г} или null, "perServing": {"g": масса порции в граммах, "kcal":…, "p":…, "f":…, "c":…} или null, "found": true/false}
+Правила: калории бери в ккал (kcal), не в кДж; если указаны только кДж — раздели на 4.184. Белки = bílkoviny/білки/protein, жиры = tuky/жири/fat, углеводы = sacharidy/вуглеводи/carbohydrate (общие, не «из них сахара»). Числа с запятой переведи в точку. Если таблицы на фото нет, found=false.` }],
+    }],
+  });
+  if (!r || r.found === false) throw new Error('Не удалось найти таблицу КБЖУ на фото. Попробуйте снять ближе и ровнее.');
+  let per100 = r.per100;
+  if (!per100 && r.perServing && r.perServing.g) {
+    const k = 100 / r.perServing.g;
+    per100 = { kcal: r.perServing.kcal * k, p: r.perServing.p * k, f: r.perServing.f * k, c: r.perServing.c * k };
+  }
+  if (!per100) throw new Error('Не удалось прочитать цифры КБЖУ');
+  return { name: r.name || '', ...per100, servingG: r.perServing?.g || null };
+}
+
+const ESTIMATE_JSON = `Верни JSON: {"items":[{"name":"название по-русски","g": масса в граммах,"kcal": ккал на всю массу,"p": белки г на всю массу,"f": жиры г,"c": углеводы г}]}. Если масса не указана — оцени типичную порцию.`;
+
+// 2) Описание еды текстом -> список позиций (приблизительно)
+export async function estimateText(text) {
+  const r = await generate({
+    json: true,
+    temperature: 0.2,
+    system: 'Ты диетолог-нутрициолог. Оцениваешь КБЖУ блюд по описанию, учитывая типичные рецепты Украины и Чехии. Отвечай только JSON.',
+    contents: [{ role: 'user', parts: [{ text: `Что съедено: «${text}». ${ESTIMATE_JSON}` }] }],
+  });
+  return r.items || [];
+}
+
+// 3) Фото готовой еды -> список позиций (очень приблизительно)
+export async function estimatePhoto(b64, hint) {
+  const r = await generate({
+    json: true,
+    temperature: 0.2,
+    system: 'Ты диетолог-нутрициолог. Оцениваешь по фото, что на тарелке, массу и КБЖУ. Отвечай только JSON.',
+    contents: [{ role: 'user', parts: [image(b64), { text: `${hint ? 'Подсказка: ' + hint + '. ' : ''}Определи блюда на фото. ${ESTIMATE_JSON}` }] }],
+  });
+  return r.items || [];
+}
+
+// 4) Чат-тренер
+export async function chat(history, contextText) {
+  const system = `Ты — персональный тренер и нутрициолог в приложении Workout Companion. Отвечай по-русски, коротко и по делу, списками где уместно. Даёшь советы по технике упражнений в зале, программе тренировок, беговым тренировкам и питанию для набора массы. Если вопрос касается боли или травмы — советуй обратиться к врачу. Не выдумывай данные пользователя.${contextText ? '\n\nДанные пользователя из приложения:\n' + contextText : ''}`;
+  const contents = history.slice(-30).map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
+  return generate({ system, contents, temperature: 0.7 });
+}
