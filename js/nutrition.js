@@ -114,6 +114,9 @@ export function render(el) {
       <button class="icon-btn" data-day="-1" aria-label="Предыдущий день">‹</button>
       <h1 class="day-title" data-today>${prettyDate(day)}</h1>
       <button class="icon-btn" data-day="1" aria-label="Следующий день">›</button>
+      <button class="icon-btn" data-cal aria-label="Выбрать день в календаре">
+        <svg class="cal-ico" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+      </button>
     </header>
 
     <section class="card summary">
@@ -155,6 +158,7 @@ export function render(el) {
     day = shiftKey(day, +b.dataset.day); render();
   }));
   root.querySelector('[data-today]').addEventListener('click', () => { day = todayKey(); render(); });
+  root.querySelector('[data-cal]').addEventListener('click', openCalendar);
   root.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => openAdd(b.dataset.add)));
   root.querySelectorAll('[data-entry]').forEach((b) => b.addEventListener('click', () => openEntry(b.dataset.entry)));
 }
@@ -540,6 +544,51 @@ async function runEstimate(meal, fn, chooseMeal) {
     });
     s.close(); render(); toast('Добавлено (≈)');
   });
+}
+
+// ---------- Календарь: быстрый переход к любому дню ----------
+const MONTHS_NOM = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+function openCalendar() {
+  const sel = parseKeyLocal(day);
+  let y = sel.getFullYear(), m = sel.getMonth();
+  const s = sheet('');
+  const draw = () => {
+    const first = new Date(y, m, 1);
+    const offset = (first.getDay() + 6) % 7; // неделя с понедельника
+    const days = new Date(y, m + 1, 0).getDate();
+    const today = todayKey(), goal = state.profile.kcal || 1;
+    let cells = '';
+    for (let i = 0; i < offset; i++) cells += '<span></span>';
+    for (let d = 1; d <= days; d++) {
+      const k = todayKey(new Date(y, m, d));
+      const kcal = dayTotals(k).kcal;
+      const mark = kcal > 0 ? (kcal > goal * 1.05 ? 'over' : kcal >= goal * 0.9 ? 'ok' : 'under') : '';
+      cells += `<button class="cal-day ${k === day ? 'sel' : ''} ${k === today ? 'today' : ''}" data-k="${k}">${d}${mark ? `<i class="${mark}"></i>` : ''}</button>`;
+    }
+    s.el.innerHTML = `
+      <div class="cal-head">
+        <button class="icon-btn sm" data-m="-1" aria-label="Предыдущий месяц">‹</button>
+        <h2>${MONTHS_NOM[m]} ${y}</h2>
+        <button class="icon-btn sm" data-m="1" aria-label="Следующий месяц">›</button>
+      </div>
+      <div class="cal-grid cal-wd">${['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'].map((w) => `<span>${w}</span>`).join('')}</div>
+      <div class="cal-grid">${cells}</div>
+      <p class="muted small cal-legend"><i class="ok"></i> в норме <i class="under"></i> меньше нормы <i class="over"></i> больше нормы</p>
+      <button class="btn ghost block" data-k="${today}">Сегодня</button>`;
+    s.el.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => {
+      m += +b.dataset.m;
+      if (m < 0) { m = 11; y--; } else if (m > 11) { m = 0; y++; }
+      draw();
+    }));
+    s.el.querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => {
+      day = b.dataset.k; s.close(); render();
+    }));
+  };
+  draw();
+}
+function parseKeyLocal(k) {
+  const [a, b, c] = k.split('-').map(Number);
+  return new Date(a, b - 1, c);
 }
 
 export function goToday() { day = todayKey(); }
