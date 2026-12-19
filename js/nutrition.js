@@ -113,10 +113,10 @@ export function render(el) {
     <header class="top">
       <button class="icon-btn" data-day="-1" aria-label="Предыдущий день">‹</button>
       <h1 class="day-title" data-today>${prettyDate(day)}</h1>
-      <button class="icon-btn" data-day="1" aria-label="Следующий день">›</button>
       <button class="icon-btn" data-cal aria-label="Выбрать день в календаре">
         <svg class="cal-ico" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
       </button>
+      <button class="icon-btn" data-day="1" aria-label="Следующий день">›</button>
     </header>
 
     <section class="card summary">
