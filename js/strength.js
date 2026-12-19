@@ -144,7 +144,7 @@ function editTemplate(id) {
   const orig = state.templates.find((t) => t.id === id);
   const t = orig ? JSON.parse(JSON.stringify(orig)) : { id: uid(), name: '', exercises: [] };
   const s = sheet('', { tall: true });
-  const openSS = new Set(); // у каких упражнений выдвинут пункт «Суперсет с предыдущим»
+  let ssAnim = null; // { i, join } — какую связку анимировать после перерисовки
   const draw = () => {
     s.el.innerHTML = `
       <h2>${orig ? 'Шаблон' : 'Новый шаблон'}</h2>
@@ -152,10 +152,11 @@ function editTemplate(id) {
       <label class="field"><span>Заметка к дню (разминка, акценты)</span><input data-tnote value="${esc(t.note || '')}" placeholder="Необязательно"></label>
       <div class="tpl-ex-list">${t.exercises.map((e, i) => {
         const inSS = e.ss && ((t.exercises[i - 1] || {}).ss === e.ss || (t.exercises[i + 1] || {}).ss === e.ss);
-        return `<div class="tpl-ex ${inSS ? 'ss' : ''}" data-i="${i}" data-ss="${inSS ? e.ss : ''}">
+        const linked = i > 0 && e.ss && t.exercises[i - 1].ss === e.ss;
+        return `<div class="tpl-ex ${inSS ? 'ss' : ''} ${linked ? 'ss-cont' : ''}" data-i="${i}" data-ss="${inSS ? e.ss : ''}">
           <div class="tpl-ex-head"><span class="grip" aria-hidden="true"></span><b>${esc(exById(e.exId).name)}</b>${inSS ? '<span class="ss-badge">суперсет</span>' : ''}
             <span class="tpl-ex-actions">
-              ${i > 0 ? `<button class="icon-btn sm ss-btn${e.ss && t.exercises[i - 1].ss === e.ss ? ' on' : ''}${openSS.has(i) ? ' open' : ''}" data-ssopen="${i}" aria-label="Суперсет с предыдущим" aria-expanded="${openSS.has(i)}">${icon('link')}</button>` : ''}
+              ${i > 0 ? `<button class="icon-btn sm ss-btn${linked ? ' on' : ''}" data-sslink="${i}" aria-label="${linked ? 'Убрать из суперсета' : 'Суперсет с предыдущим'}" aria-pressed="${linked}">${icon('link')}</button>` : ''}
               <button class="icon-btn sm" data-rm="${i}" aria-label="Удалить">${icon('close')}</button>
             </span></div>
           <div class="grid3">
@@ -164,7 +165,6 @@ function editTemplate(id) {
             <label class="field"><span>Отдых, с</span><input data-k="rest" inputmode="numeric" value="${e.rest}"></label>
           </div>
           <input class="note" data-k="note" value="${esc(e.note || '')}" placeholder="Заметка (вес, темп, техника)">
-          ${i > 0 ? `<div class="ss-drawer${openSS.has(i) ? ' open' : ''}" data-drawer="${i}"><div>${ssToggle(`data-sslink="${i}"`, !!(e.ss && t.exercises[i - 1].ss === e.ss), exById(t.exercises[i - 1].exId).name)}</div></div>` : ''}
         </div>`;
       }).join('')}</div>
       <button class="btn ghost block" data-add>+ Упражнение</button>
@@ -181,30 +181,26 @@ function editTemplate(id) {
         e[k] = k === 'sets' || k === 'rest' ? Math.max(0, r0(num(inp.value))) : inp.value;
       }));
     });
-    s.el.querySelectorAll('[data-ssopen]').forEach((b) => b.addEventListener('click', () => {
-      const i = +b.dataset.ssopen;
-      const dr = s.el.querySelector(`[data-drawer="${i}"]`);
-      const open = !openSS.has(i);
-      open ? openSS.add(i) : openSS.delete(i);
-      dr.classList.toggle('open', open);
-      b.classList.toggle('open', open);
-      b.setAttribute('aria-expanded', open);
-    }));
-    s.el.querySelectorAll('[data-sslink]').forEach((cb) => cb.addEventListener('change', () => {
-      const i = +cb.dataset.sslink, prev = t.exercises[i - 1], cur = t.exercises[i];
-      if (cb.checked) { prev.ss ||= uid(); cur.ss = prev.ss; }
+    // Цепочка: одно нажатие — суперсет с предыдущим, ещё одно — разъединить
+    s.el.querySelectorAll('[data-sslink]').forEach((b) => b.addEventListener('click', () => {
+      const i = +b.dataset.sslink, prev = t.exercises[i - 1], cur = t.exercises[i];
+      const join = !(cur.ss && prev.ss === cur.ss);
+      if (join) { prev.ss ||= uid(); cur.ss = prev.ss; }
       else {
         // разрываем цепочку: этот и следующие из той же группы получают новый id
         const old = cur.ss, nid = uid();
         for (let j = i; j < t.exercises.length && t.exercises[j].ss === old; j++) t.exercises[j].ss = nid;
       }
+      normalizeSS(t.exercises);
+      vibrate(join ? 18 : 10);
+      ssAnim = { i, join };
       draw();
     }));
     enableReorder(s.el.querySelector('.tpl-ex-list'), {
       item: '.tpl-ex', scroller: s.el,
-      onMove: (from, to) => { moveItem(t.exercises, from, to); openSS.clear(); draw(); },
+      onMove: (from, to) => { moveItem(t.exercises, from, to); draw(); },
     });
-    s.el.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => { t.exercises.splice(+b.dataset.rm, 1); openSS.clear(); draw(); }));
+    s.el.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => { t.exercises.splice(+b.dataset.rm, 1); normalizeSS(t.exercises); draw(); }));
     s.el.querySelector('[data-add]').addEventListener('click', () => pickExercise((ex) => {
       t.exercises.push({ exId: ex.id, sets: 3, reps: '8-10', rest: 90, note: '', ss: null });
       draw();
@@ -214,6 +210,16 @@ function editTemplate(id) {
       if (orig) Object.assign(orig, t); else state.templates.push(t);
       save(); s.close(); render();
     });
+    if (ssAnim) {
+      const { i, join } = ssAnim;
+      ssAnim = null;
+      const cur = s.el.querySelector(`.tpl-ex[data-i="${i}"]`), prev = s.el.querySelector(`.tpl-ex[data-i="${i - 1}"]`);
+      const cls = join ? 'ss-joining' : 'ss-parting';
+      [cur, prev].forEach((x) => x && x.classList.add(cls));
+      cur && cur.classList.add(cls + '-cur');
+      prev && prev.classList.add(cls + '-prev');
+      setTimeout(() => [cur, prev].forEach((x) => x && x.classList.remove(cls, cls + '-cur', cls + '-prev')), 900);
+    }
     const del = s.el.querySelector('[data-del]');
     del && del.addEventListener('click', async () => {
       if (!(await confirmSheet(`Удалить шаблон «${t.name}»? История тренировок останется.`))) return;

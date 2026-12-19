@@ -266,7 +266,7 @@ i.ok { background: var(--ok); } i.under { background: var(--accent); } i.over { 
 .tpl { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); }
 .tpl-info { flex: 1; min-width: 0; cursor: pointer; }
 .tpl-info span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tpl-ex { background: var(--fill); border-radius: 20px; padding: 12px; margin: 8px 0; }
+.tpl-ex { position: relative; background: var(--fill); border-radius: 20px; padding: 12px; margin: 8px 0; }
 .tpl-ex.ss { box-shadow: inset 4px 0 0 var(--accent); }
 .tpl-ex-head { display: flex; align-items: center; gap: 6px; }
 .tpl-ex-head b { flex: 1; }
@@ -462,14 +462,6 @@ body:not([data-tab="coach"]) .composer { display: none; }
 .switch.sm:checked::after { transform: translateX(17px); }
 .ss-toggle .switch:checked { background: var(--accent); }
 
-/* Кнопка-цепочка и выезжающий пункт суперсета в шаблоне */
-.ss-btn { transition: background .25s, color .25s, box-shadow .25s; }
-.ss-btn.on { color: #fff; background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 75%, #fff), var(--accent)); box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 40%, transparent); }
-.ss-btn.open:not(.on) { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
-.ss-drawer { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .32s cubic-bezier(.22, .9, .3, 1), opacity .25s ease; }
-.ss-drawer > div { overflow: hidden; min-height: 0; }
-.ss-drawer.open { grid-template-rows: 1fr; opacity: 1; }
-.ss-drawer .ss-toggle { margin-top: 10px; }
 
 /* Камера для этикетки */
 .label-cam { aspect-ratio: 3 / 4; max-height: 58vh; margin: 0 auto; }
@@ -487,3 +479,31 @@ body:not([data-tab="coach"]) .composer { display: none; }
 .shutter:active { transform: scale(.9); }
 
 [hidden] { display: none !important; }
+
+/* Цепочка суперсета в шаблоне и анимация соединения */
+.ss-btn { transition: background .3s, color .3s, box-shadow .3s; }
+.ss-btn.on { color: #fff; background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 75%, #fff), var(--accent)); box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 40%, transparent); }
+/* звено цепи, скрепляющее две карточки суперсета */
+.tpl-ex.ss-cont::before { content: ''; position: absolute; left: -5px; top: -15px; width: 9px; height: 20px; z-index: 2; pointer-events: none;
+  border: 3px solid var(--accent); border-radius: 7px; background: transparent; box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 50%, transparent); }
+
+.ss-joining-cur { animation: ssSnapUp .62s cubic-bezier(.3, 1.4, .5, 1); }
+.ss-joining-prev { animation: ssSnapDown .62s cubic-bezier(.3, 1.4, .5, 1); }
+.ss-joining { outline: 2px solid transparent; }
+.ss-joining-prev.ss-joining { animation: ssSnapDown .62s cubic-bezier(.3, 1.4, .5, 1), ssGlow .8s ease-out; }
+.ss-joining-cur.ss-joining { animation: ssSnapUp .62s cubic-bezier(.3, 1.4, .5, 1), ssGlow .8s ease-out; }
+.ss-joining-cur::before { animation: ssLinkIn .55s cubic-bezier(.3, 1.6, .5, 1) .12s both; }
+.ss-joining-cur .ss-btn { animation: ssChainPop .5s cubic-bezier(.3, 1.6, .5, 1); }
+.ss-parting-cur { animation: ssPart .5s cubic-bezier(.3, 1.3, .5, 1); }
+.ss-parting-prev { animation: ssPartPrev .5s cubic-bezier(.3, 1.3, .5, 1); }
+.ss-parting-cur .ss-btn { animation: ssChainShake .45s ease; }
+
+@keyframes ssSnapUp { 0% { transform: translateY(16px); } 55% { transform: translateY(-4px); } 100% { transform: none; } }
+@keyframes ssSnapDown { 0% { transform: translateY(-8px); } 55% { transform: translateY(3px); } 100% { transform: none; } }
+@keyframes ssGlow { 0% { outline-color: color-mix(in srgb, var(--accent) 80%, transparent); outline-offset: 0; } 100% { outline-color: transparent; outline-offset: 7px; } }
+@keyframes ssLinkIn { 0% { transform: scale(0) rotate(-90deg); opacity: 0; } 60% { transform: scale(1.35) rotate(8deg); opacity: 1; } 100% { transform: none; } }
+@keyframes ssChainPop { 0% { transform: scale(.6) rotate(-35deg); } 60% { transform: scale(1.22) rotate(6deg); } 100% { transform: none; } }
+@keyframes ssPart { 0% { transform: translateY(-6px); } 45% { transform: translateY(10px); } 100% { transform: none; } }
+@keyframes ssPartPrev { 0% { transform: translateY(4px); } 45% { transform: translateY(-6px); } 100% { transform: none; } }
+@keyframes ssChainShake { 0%, 100% { transform: none; } 25% { transform: rotate(-16deg); } 50% { transform: rotate(12deg); } 75% { transform: rotate(-6deg); } }
+@media (prefers-reduced-motion: reduce) { .ss-joining, .ss-joining-cur, .ss-joining-prev, .ss-parting-cur, .ss-parting-prev, .ss-joining-cur::before, .ss-joining-cur .ss-btn, .ss-parting-cur .ss-btn { animation: none !important; } }
