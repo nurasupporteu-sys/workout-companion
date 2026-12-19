@@ -141,15 +141,18 @@ export function render(el) {
       const list = entries.filter((e) => e.meal === k);
       const sum = list.reduce((a, e) => a + e.kcal, 0);
       const mp = list.reduce((a, e) => a + e.p, 0), mf = list.reduce((a, e) => a + e.f, 0), mc = list.reduce((a, e) => a + e.c, 0);
-      return `<section class="card meal">
-        <div class="meal-head"><h2>${label}</h2><span class="muted meal-sum">${list.length ? `<b>${r0(sum)} ккал</b><small>Б ${r0(mp)} · Ж ${r0(mf)} · У ${r0(mc)}</small>` : ''}</span>
+      const folded = !!(state.settings.mealsFolded || {})[k];
+      return `<section class="card meal${folded ? ' folded' : ''}${list.length ? '' : ' empty'}" data-meal="${k}">
+        <div class="meal-head"><button class="meal-fold" data-fold="${k}" aria-expanded="${!folded}"><h2>${label}</h2>${list.length ? `<span class="fold-chev">${icon('chevR')}</span>` : ''}</button><span class="muted meal-sum">${list.length ? `<b>${r0(sum)} ккал</b><small>Б: ${r0(mp)} · Ж: ${r0(mf)} · У: ${r0(mc)}</small>` : ''}</span>
           <button class="add-btn" data-add="${k}" aria-label="Добавить в ${label}">+</button></div>
+        <div class="meal-body"><div>
         ${list.map((e) => `<button class="entry" data-entry="${e.id}">
             <span class="entry-name">${esc(e.name)}${e.approx ? ' <em class="tag">≈</em>' : ''}
-              <small class="entry-macros"><b class="mp">Б ${fmt1(e.p)}</b><b class="mf">Ж ${fmt1(e.f)}</b><b class="mc">У ${fmt1(e.c)}</b></small></span>
+              <small class="entry-macros"><span>Б: <b class="mp">${fmt1(e.p)}</b></span><span>Ж: <b class="mf">${fmt1(e.f)}</b></span><span>У: <b class="mc">${fmt1(e.c)}</b></span></small></span>
             <span class="entry-g">${r0(e.g)} г</span>
             <span class="entry-k">${r0(e.kcal)}</span>
           </button>`).join('')}
+        </div></div>
       </section>`;
     }).join('')}
 
@@ -163,7 +166,23 @@ export function render(el) {
   }));
   root.querySelector('[data-today]').addEventListener('click', () => { day = todayKey(); render(); });
   root.querySelector('[data-cal]').addEventListener('click', openCalendar);
-  root.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => openAdd(b.dataset.add)));
+  root.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
+    setFold(b.dataset.add, false); openAdd(b.dataset.add);
+  }));
+  // Свернуть/развернуть приём пищи (запоминается)
+  root.querySelectorAll('[data-fold]').forEach((b) => b.addEventListener('click', () => {
+    const sec = b.closest('.meal');
+    if (sec.classList.contains('empty')) return;
+    setFold(b.dataset.fold, !sec.classList.contains('folded'));
+  }));
+  function setFold(k, on) {
+    const f = (state.settings.mealsFolded ||= {});
+    if (!!f[k] === on) return;
+    f[k] = on; save();
+    const sec = root.querySelector(`.meal[data-meal="${k}"]`);
+    sec.classList.toggle('folded', on);
+    sec.querySelector('[data-fold]').setAttribute('aria-expanded', String(!on));
+  }
   root.querySelectorAll('[data-entry]').forEach((b) => b.addEventListener('click', () => openEntry(b.dataset.entry)));
 }
 
@@ -220,7 +239,7 @@ function amountBlock(food, g = 100) {
   const chips = [50, 100, 150, 200, 250, 300];
   if (food.servingG) chips.unshift(food.servingG);
   return `
-    <p class="muted small">На 100 г: ${r0(food.kcal)} ккал · Б ${fmt1(food.p)} · Ж ${fmt1(food.f)} · У ${fmt1(food.c)}</p>
+    <p class="muted small">На 100 г: ${r0(food.kcal)} ккал · Б: ${fmt1(food.p)} · Ж: ${fmt1(food.f)} · У: ${fmt1(food.c)}</p>
     <label class="field big"><span>Сколько съели, г</span>
       <input data-g type="text" inputmode="decimal" value="${r1(g)}" autocomplete="off"></label>
     <div class="chips">${chips.map((c) => `<button class="chip" data-chip="${c}">${c} г</button>`).join('')}</div>
@@ -231,7 +250,7 @@ function wireAmount(el, food) {
   const out = el.querySelector('[data-out]');
   const upd = () => {
     const v = calc(food, num(inp.value));
-    out.innerHTML = `<b>${r0(v.kcal)}</b> ккал <span>Б ${fmt1(v.p)}</span><span>Ж ${fmt1(v.f)}</span><span>У ${fmt1(v.c)}</span>`;
+    out.innerHTML = `<b>${r0(v.kcal)}</b> ккал <span>Б: ${fmt1(v.p)}</span><span>Ж: ${fmt1(v.f)}</span><span>У: ${fmt1(v.c)}</span>`;
   };
   inp.addEventListener('input', upd);
   inp.addEventListener('focus', () => inp.select());
@@ -271,7 +290,7 @@ export function pickFood({ title, onPick, allowTools = true, meal }) {
   const q = s.el.querySelector('[data-q]');
   const row = (f, g) => `<button class="food-row" data-id="${esc(f.id)}" ${g ? `data-lastg="${g}"` : ''}>
       <span class="fr-name">${esc(f.name)}${f.src === 'recipe' ? ' <em class="tag">рецепт</em>' : f.src !== 'base' ? ' <em class="tag">моё</em>' : ''}</span>
-      <span class="fr-meta">${r0(f.kcal)} ккал · Б ${fmt1(f.p)} Ж ${fmt1(f.f)} У ${fmt1(f.c)}${g ? ` · было ${r0(g)} г` : ''}</span>
+      <span class="fr-meta">${r0(f.kcal)} ккал · Б: ${fmt1(f.p)} Ж: ${fmt1(f.f)} У: ${fmt1(f.c)}${g ? ` · было ${r0(g)} г` : ''}</span>
     </button>`;
   const draw = () => {
     const text = q.value.trim();
@@ -583,10 +602,10 @@ async function runEstimate(meal, fn, chooseMeal) {
     const t = { kcal: 0, p: 0, f: 0, c: 0 };
     items.forEach((_, i) => {
       const v = calc(per100[i], num(s.el.querySelector(`[data-g="${i}"]`).value));
-      s.el.querySelector(`[data-k="${i}"]`).textContent = `${r0(v.kcal)} ккал · Б ${r0(v.p)} Ж ${r0(v.f)} У ${r0(v.c)}`;
+      s.el.querySelector(`[data-k="${i}"]`).textContent = `${r0(v.kcal)} ккал · Б: ${r0(v.p)} Ж: ${r0(v.f)} У: ${r0(v.c)}`;
       if (s.el.querySelector(`[data-i="${i}"]`).checked) for (const k in t) t[k] += v[k];
     });
-    s.el.querySelector('[data-total]').innerHTML = `Итого <b>${r0(t.kcal)}</b> ккал <span>Б ${r0(t.p)}</span><span>Ж ${r0(t.f)}</span><span>У ${r0(t.c)}</span>`;
+    s.el.querySelector('[data-total]').innerHTML = `Итого <b>${r0(t.kcal)}</b> ккал <span>Б: ${r0(t.p)}</span><span>Ж: ${r0(t.f)}</span><span>У: ${r0(t.c)}</span>`;
   };
   s.el.addEventListener('input', upd);
   s.el.addEventListener('change', upd);

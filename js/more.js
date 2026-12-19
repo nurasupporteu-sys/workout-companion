@@ -63,7 +63,7 @@ function goals() {
       <label class="field"><span>Задача</span><select data-p="goal">${GOALS.map(([v, l]) => `<option value="${v}" ${p.goal === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <div class="formula">
         <p class="muted small">Базовый обмен ${f.bmr} ккал × активность = ${f.tdee} ккал на поддержание</p>
-        <p>По формуле: <b>${f.kcal} ккал</b> · Б ${f.p} · Ж ${f.f} · У ${f.c}</p>
+        <p>По формуле: <b>${f.kcal} ккал</b> · Б: ${f.p} · Ж: ${f.f} · У: ${f.c}</p>
         <button class="btn ghost sm" data-apply>Подставить в цели ${icon('down')}</button>
       </div>
       <h3>Цели на день (можно править)</h3>
@@ -142,7 +142,7 @@ function recipes() {
   const list = Object.values(state.foods).filter((f) => f.src === 'recipe');
   const s = sheet(`<h2>Рецепты</h2>
     <p class="muted small">Соберите блюдо из продуктов и укажите вес готового блюда — КБЖУ на 100 г посчитается само, и рецепт появится в поиске.</p>
-    ${list.map((f) => `<button class="food-row" data-id="${esc(f.id)}"><span class="fr-name">${esc(f.name)}</span><span class="fr-meta">${r0(f.kcal)} ккал · Б ${fmt1(f.p)} Ж ${fmt1(f.f)} У ${fmt1(f.c)} на 100 г</span></button>`).join('')}
+    ${list.map((f) => `<button class="food-row" data-id="${esc(f.id)}"><span class="fr-name">${esc(f.name)}</span><span class="fr-meta">${r0(f.kcal)} ккал · Б: ${fmt1(f.p)} Ж: ${fmt1(f.f)} У: ${fmt1(f.c)} на 100 г</span></button>`).join('')}
     <button class="btn primary block" data-new>+ Новый рецепт</button>`, { tall: true });
   s.el.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => { s.close(); editRecipe(state.foods[b.dataset.id]); }));
   s.el.querySelector('[data-new]').addEventListener('click', () => { s.close(); editRecipe(); });
@@ -166,7 +166,7 @@ function editRecipe(orig) {
       ${r.items.map((it, i) => `<div class="ing"><span>${esc(it.name)}</span><input data-ig="${i}" inputmode="decimal" value="${it.g}"><span>г</span><button class="icon-btn sm" data-rm="${i}" aria-label="Убрать">${icon('close')}</button></div>`).join('') || '<p class="muted small">Пока пусто</p>'}
       <button class="btn ghost block" data-add>+ Ингредиент</button>
       <label class="field"><span>Вес готового блюда, г (сырые ингредиенты: ${r0(tot.g)} г)</span><input data-cooked inputmode="decimal" value="${r.cookedG}" placeholder="${r0(tot.g)}"></label>
-      <div class="calc-out">Всё блюдо: <b>${r0(tot.kcal)}</b> ккал<span>на 100 г: ${r0(tot.kcal * k)} ккал · Б ${fmt1(tot.p * k)} Ж ${fmt1(tot.f * k)} У ${fmt1(tot.c * k)}</span></div>
+      <div class="calc-out">Всё блюдо: <b>${r0(tot.kcal)}</b> ккал<span>на 100 г: ${r0(tot.kcal * k)} ккал · Б: ${fmt1(tot.p * k)} Ж: ${fmt1(tot.f * k)} У: ${fmt1(tot.c * k)}</span></div>
       <button class="btn primary block" data-save>Сохранить рецепт</button>
       ${orig ? '<button class="btn danger-text block" data-del>Удалить рецепт</button>' : ''}`;
     s.el.querySelector('[data-name]').addEventListener('input', (e) => (name = e.target.value));
@@ -198,7 +198,7 @@ function myFoods() {
     const list = Object.values(state.foods).filter((f) => f.src !== 'recipe').sort((a, b) => a.name.localeCompare(b.name));
     const SRC = { label: 'фото', off: 'OFF', user: 'вручную' };
     s.el.innerHTML = `<h2>Мои продукты</h2>
-      ${list.length ? list.map((f) => `<button class="food-row" data-id="${esc(f.id)}"><span class="fr-name">${esc(f.name)} <em class="tag">${SRC[f.src] || ''}</em></span><span class="fr-meta">${r0(f.kcal)} ккал · Б ${fmt1(f.p)} Ж ${fmt1(f.f)} У ${fmt1(f.c)}${f.barcode ? ' · ' + icon('barcode', 'inl') : ''}</span></button>`).join('') : '<p class="muted">Сюда попадают продукты с фото этикеток, по штрих-коду и добавленные вручную.</p>'}
+      ${list.length ? list.map((f) => `<button class="food-row" data-id="${esc(f.id)}"><span class="fr-name">${esc(f.name)} <em class="tag">${SRC[f.src] || ''}</em></span><span class="fr-meta">${r0(f.kcal)} ккал · Б: ${fmt1(f.p)} Ж: ${fmt1(f.f)} У: ${fmt1(f.c)}${f.barcode ? ' · ' + icon('barcode', 'inl') : ''}</span></button>`).join('') : '<p class="muted">Сюда попадают продукты с фото этикеток, по штрих-коду и добавленные вручную.</p>'}
       <button class="btn primary block" data-new>+ Добавить продукт</button>`;
     s.el.querySelectorAll('[data-id]').forEach((b) => b.addEventListener('click', () => editFood(state.foods[b.dataset.id], draw)));
     s.el.querySelector('[data-new]').addEventListener('click', () => customFood({ onSaved: () => draw() }));
@@ -207,7 +207,7 @@ function myFoods() {
 }
 function editFood(f, after) {
   const s = sheet(`<h2>${esc(f.name)}</h2>
-    <p>${r0(f.kcal)} ккал · Б ${fmt1(f.p)} · Ж ${fmt1(f.f)} · У ${fmt1(f.c)} на 100 г</p>
+    <p>${r0(f.kcal)} ккал · Б: ${fmt1(f.p)} · Ж: ${fmt1(f.f)} · У: ${fmt1(f.c)} на 100 г</p>
     ${f.barcode ? `<p class="muted small">Штрих-код ${esc(f.barcode)}</p>` : ''}
     <button class="btn ghost block" data-edit>Изменить</button>
     <button class="btn danger-text block" data-del>Удалить продукт</button>`);

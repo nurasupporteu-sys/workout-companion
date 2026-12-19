@@ -316,7 +316,7 @@ export function tr(s) {
       kept.push(t); return `\u0000${kept.length - 1}\u0000`;
     })
     // Б/Ж/У перед числом → P/F/C; единицы после числа
-    .replace(new RegExp(`(?<![${CYR}])([БЖУ])(?=\\s*[\\d−-])`, 'g'), (m) => ({ Б: 'P', Ж: 'F', У: 'C' }[m]))
+    .replace(new RegExp(`(?<![${CYR}])([БЖУ])(?=:?\\s*[\\d−-])`, 'g'), (m) => ({ Б: 'P', Ж: 'F', У: 'C' }[m]))
     .replace(new RegExp(`(\\d)(\\s?)(г|с|т|ч|мин)(?![${CYR}])`, 'g'), (m, d, sp, u) => d + sp + ({ г: 'g', с: 's', т: 't', ч: 'h', мин: 'min' }[u]))
     .replace(/«/g, '“').replace(/»/g, '”')
     .replace(/\u0000(\d+)\u0000/g, (_, i) => kept[i]);
