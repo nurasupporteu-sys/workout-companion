@@ -5,7 +5,7 @@ import { BASE_EXERCISES, MUSCLE_GROUPS } from './exercises.js';
 import { $, esc, uid, todayKey, prettyDate, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast, vibrate, fmtDuration } from './util.js';
 import * as Timer from './timer.js';
 import { loadProgram, programLoaded } from './program.js';
-import { enableReorder, moveItem } from './reorder.js';
+import { enableReorder, moveItem, normalizeSS } from './reorder.js';
 
 let root = null;
 let tick = null;
@@ -131,6 +131,15 @@ export function render(el) {
 }
 
 // ---------- Шаблоны ----------
+// Переключатель «Суперсет с предыдущим»: строка со значком-звеном, названием предыдущего упражнения и тумблером
+function ssToggle(attr, on, prevName) {
+  return `<label class="ss-toggle${on ? ' on' : ''}">
+    <span class="ss-link">${icon('link')}</span>
+    <span class="ss-text">${on ? 'В суперсете' : 'Суперсет'}<small>${esc(prevName)}</small></span>
+    <input type="checkbox" class="switch sm" ${attr} ${on ? 'checked' : ''}>
+  </label>`;
+}
+
 function editTemplate(id) {
   const orig = state.templates.find((t) => t.id === id);
   const t = orig ? JSON.parse(JSON.stringify(orig)) : { id: uid(), name: '', exercises: [] };
@@ -153,7 +162,7 @@ function editTemplate(id) {
             <label class="field"><span>Отдых, с</span><input data-k="rest" inputmode="numeric" value="${e.rest}"></label>
           </div>
           <input class="note" data-k="note" value="${esc(e.note || '')}" placeholder="Заметка (вес, темп, техника)">
-          ${i > 0 ? `<label class="check"><input type="checkbox" data-ss="${i}" ${e.ss && t.exercises[i - 1].ss === e.ss ? 'checked' : ''}> Суперсет с предыдущим</label>` : ''}
+          ${i > 0 ? ssToggle(`data-sslink="${i}"`, !!(e.ss && t.exercises[i - 1].ss === e.ss), exById(t.exercises[i - 1].exId).name) : ''}
         </div>`;
       }).join('')}</div>
       <button class="btn ghost block" data-add>+ Упражнение</button>
@@ -170,8 +179,8 @@ function editTemplate(id) {
         e[k] = k === 'sets' || k === 'rest' ? Math.max(0, r0(num(inp.value))) : inp.value;
       }));
     });
-    s.el.querySelectorAll('[data-ss]').forEach((cb) => cb.addEventListener('change', () => {
-      const i = +cb.dataset.ss, prev = t.exercises[i - 1], cur = t.exercises[i];
+    s.el.querySelectorAll('[data-sslink]').forEach((cb) => cb.addEventListener('change', () => {
+      const i = +cb.dataset.sslink, prev = t.exercises[i - 1], cur = t.exercises[i];
       if (cb.checked) { prev.ss ||= uid(); cur.ss = prev.ss; }
       else {
         // разрываем цепочку: этот и следующие из той же группы получают новый id
@@ -376,7 +385,7 @@ function exMenu(i) {
   const s = sheet(`<h2>${esc(exById(w.exercises[i].exId).name)}</h2>
     <label class="field"><span>Отдых между подходами, с</span><input data-rest inputmode="numeric" value="${w.exercises[i].plan.rest}"></label>
     <button class="btn ghost block" data-swap>Заменить упражнение</button>
-    ${i > 0 ? `<button class="btn ghost block" data-ss>${w.exercises[i].ss && w.exercises[i - 1].ss === w.exercises[i].ss ? 'Убрать из суперсета' : 'Суперсет с предыдущим'}</button>` : ''}
+    ${i > 0 ? ssToggle('data-sslink', !!(w.exercises[i].ss && w.exercises[i - 1].ss === w.exercises[i].ss), exById(w.exercises[i - 1].exId).name) : ''}
     <button class="btn danger-text block" data-rm>Удалить из тренировки</button>
     <button class="btn primary block" data-close>Готово</button>`, {
     onClose: () => {
@@ -392,11 +401,16 @@ function exMenu(i) {
       w.exercises[i] = fresh; save(); renderActive();
     });
   });
-  const ssb = s.el.querySelector('[data-ss]');
-  ssb && ssb.addEventListener('click', () => {
+  const ssb = s.el.querySelector('[data-sslink]');
+  ssb && ssb.addEventListener('change', () => {
     const cur = w.exercises[i], prev = w.exercises[i - 1];
-    if (cur.ss && prev.ss === cur.ss) cur.ss = uid(); else { prev.ss ||= uid(); cur.ss = prev.ss; }
-    s.close();
+    if (ssb.checked) { prev.ss ||= uid(); cur.ss = prev.ss; } else cur.ss = uid();
+    normalizeSS(w.exercises);
+    const row = ssb.closest('.ss-toggle');
+    row.classList.toggle('on', ssb.checked);
+    row.querySelector('.ss-text').firstChild.textContent = ssb.checked ? 'В суперсете' : 'Суперсет';
+    vibrate(8);
+    save();
   });
   s.el.querySelector('[data-rm]').addEventListener('click', () => { w.exercises.splice(i, 1); s.close(); });
 }
