@@ -234,7 +234,7 @@ function settings() {
     <h3>Тема</h3>
     <div class="theme-group">
       <div class="seg" data-theme-seg>${[['system', 'Системная'], ['light', 'Светлая'], ['dark', 'Тёмная']].map(([v, l]) => `<button data-v="${v}" class="${st.theme === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="sub-row"><span>Фон</span>
+      <div class="sub-row">
         <div class="seg sm" data-bg-seg>${[['plain', 'Однотонный'], ['color', 'Цветной']].map(([v, l]) => `<button data-v="${v}" class="${(st.bg || 'plain') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
       </div>
     </div>
