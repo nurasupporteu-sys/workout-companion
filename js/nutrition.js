@@ -259,10 +259,10 @@ export function pickFood({ title, onPick, allowTools = true, meal }) {
     <h2>${esc(title)}</h2>
     <input class="search" data-q type="search" placeholder="Поиск продукта" autocomplete="off">
     ${allowTools ? `<div class="tools">
-      <button class="tool" data-tool="label"><span>📷</span>Фото этикетки</button>
-      <button class="tool" data-tool="barcode"><span>▥</span>Штрих-код</button>
-      <button class="tool" data-tool="custom"><span>✎</span>Свой продукт</button>
-      <button class="tool" data-tool="text"><span>✨</span>Описать</button>
+      <button class="tool" data-tool="label"><span class="mi" style="--c:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8.5 9h7M8.5 12h7M8.5 15h4"/></svg></span>Фото этикетки</button>
+      <button class="tool" data-tool="barcode"><span class="mi" style="--c:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8 8.5v7M10.5 8.5v7M13 8.5v7M16 8.5v7"/></svg></span>Штрих-код</button>
+      <button class="tool" data-tool="custom"><span class="mi" style="--c:#34c759"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5.5l3 3L9 18H6v-3z"/><path d="M13.5 7.5l3 3"/></svg></span>Свой продукт</button>
+      <button class="tool" data-tool="text"><span class="mi" style="--c:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5l1.6 4.4L18 10.5l-4.4 1.6L12 16.5l-1.6-4.4L6 10.5l4.4-1.6z"/><path d="M18 15.5v3.5M16.25 17.25h3.5"/></svg></span>Описать</button>
     </div>` : ''}
     <div data-list class="food-list"></div>`, { tall: true });
   const list = s.el.querySelector('[data-list]');
