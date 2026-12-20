@@ -844,3 +844,9 @@ body.scrolled .island-hdr::before { inset: 0; border-radius: 34px; opacity: 1; }
 .run-form.open .rf-body { grid-template-rows: 1fr; }
 .run-form.open .rf-body > div { opacity: 1; }
 .rf-body > div > .seg:first-child { margin-top: 12px; }
+.swipe-row.sw-drag .entry, .swipe-row.sw-drag .swipe-del { transition: none !important; }
+#toast.has-act { pointer-events: auto; display: flex; align-items: center; gap: 14px; padding: 7px 7px 7px 18px; text-align: left; }
+.toast-act { flex: none; background: var(--accent); color: #fff; font-weight: 700; font-size: 14px; padding: 7px 14px; border-radius: 999px; }
+.toast-act:active { transform: scale(.94); }
+.run-top .add-btn { margin-left: auto; }
+.run-empty { text-align: center; }

@@ -81,7 +81,7 @@ export function vibrate(ms = 15) {
   try { navigator.vibrate && navigator.vibrate(ms); } catch {}
 }
 
-export function toast(text, ms = 2200) {
+export function toast(text, ms = 2200, { action, onAction } = {}) {
   let el = document.getElementById('toast');
   if (!el) {
     el = document.createElement('div');
@@ -89,6 +89,14 @@ export function toast(text, ms = 2200) {
     document.body.appendChild(el);
   }
   el.textContent = text;
+  el.classList.toggle('has-act', !!action);
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'toast-act';
+    b.textContent = action;
+    b.addEventListener('click', () => { clearTimeout(el._t); el.classList.remove('show'); onAction && onAction(); }, { once: true });
+    el.appendChild(b);
+  }
   el.classList.add('show');
   clearTimeout(el._t);
   el._t = setTimeout(() => el.classList.remove('show'), ms);

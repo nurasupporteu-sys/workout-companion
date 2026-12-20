@@ -94,11 +94,11 @@ export const TOOLS = [
   },
   {
     name: 'log_run',
-    description: 'Записать беговую тренировку. Кросс: время и скорость дорожки (км/ч), темп или дистанция. Интервалы (sprint — спринты, по умолчанию 500 м; semi — полуспринты, 1000 м): скорость дорожки, число отрезков и сколько выполнено — время и дистанция посчитаются.',
+    description: 'Записать беговую тренировку. Кросс: время и скорость дорожки (км/ч), темп или дистанция. Отрезки (type sprint, длина отрезка segment_m — 500 м по умолчанию, бывает 1000 м): скорость дорожки, число отрезков и сколько выполнено — время и дистанция посчитаются.',
     parameters: {
       type: 'OBJECT',
       properties: {
-        date: DATE, type: S('cross | sprint | semi (по умолчанию cross)'),
+        date: DATE, type: S('cross — кросс, sprint — отрезки (по умолчанию cross)'),
         time: S('Кросс: длительность — минуты ("20") или "мм:сс"'),
         speed_kmh: N('Скорость на беговой дорожке, км/ч'), pace: S('Темп мин/км, "4:30"'), distance_km: N('Дистанция кросса, км'),
         reps: N('Интервалы: число отрезков'), reps_done: N('Интервалы: сколько выполнено (по умолчанию все)'),
@@ -245,7 +245,7 @@ const HANDLERS = {
   },
 
   log_run({ date, type, time, speed_kmh, pace, distance_km, reps, reps_done, segment_m, rest_sec, feel, note }) {
-    const t0 = ['sprint', 'semi'].includes(type) ? type : 'cross';
+    const t0 = ['sprint', 'semi'].includes(type) ? 'sprint' : 'cross';
     const speed = num(speed_kmh);
     const fv = ['easy', 'ok', 'hard'].includes(feel) ? feel : undefined;
     let run;

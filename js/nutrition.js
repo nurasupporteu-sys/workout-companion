@@ -239,11 +239,21 @@ function swipeDelete(row) {
   row.style.height = row.offsetHeight + 'px';
   requestAnimationFrame(() => requestAnimationFrame(() => { row.style.height = '0px'; }));
   setTimeout(() => {
-    const list = state.diary[day] || [];
-    const removed = list.find((x) => x.id === id);
-    state.diary[day] = list.filter((x) => x.id !== id);
+    const d = day, list = state.diary[d] || [];
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx < 0) return render();
+    const removed = list[idx];
+    state.diary[d] = list.filter((x) => x.id !== id);
     save(); render();
-    if (removed) toast(`Удалено: ${removed.name}`);
+    toast(`Удалено: ${removed.name}`, 5000, {
+      action: 'Отменить',
+      onAction: () => {
+        const cur = state.diary[d] || [];
+        if (cur.some((x) => x.id === id)) return;
+        cur.splice(Math.min(idx, cur.length), 0, removed);
+        state.diary[d] = cur; save(); render();
+      },
+    });
   }, 380);
 }
 function bindSwipe(row) {
@@ -264,12 +274,14 @@ function bindSwipe(row) {
     }
     if (dir !== 'h') return;
     ev.preventDefault();
+    row.classList.add('sw-drag');
     dx = Math.max(0, base - mx);
     const wasFull = row.classList.contains('sw-full');
     setSwipe(row, dx, false);
     if (!wasFull && row.classList.contains('sw-full')) vibrate(10);
   }, { passive: false });
   const end = () => {
+    row.classList.remove('sw-drag');
     if (dir !== 'h') return;
     ent._swiped = true;
     setTimeout(() => { ent._swiped = false; }, 400);

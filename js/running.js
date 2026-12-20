@@ -16,13 +16,18 @@ let weeksShown = 6;
 
 export const TYPES = {
   cross: { name: 'Кросс', interval: false },
-  sprint: { name: 'Спринты', interval: true, segM: 500, rest: 120, reps: 5 },
-  semi: { name: 'Полуспринты', interval: true, segM: 1000, rest: 120, reps: 3 },
+  sprint: { name: 'Отрезки', interval: true, segM: 500, rest: 120, reps: 5 },
 };
 const FEEL = [['easy', 'Легко'], ['ok', 'Нормально'], ['hard', 'На пределе']];
 
 // Старые записи без типа — кросс на улице
-const tOf = (r) => r.type || 'cross';
+// «Полуспринты» из первой версии теперь тоже отрезки (по 1000 м)
+const tOf = (r) => (r.type === 'semi' ? 'sprint' : r.type || 'cross');
+// Группа прогресса: кросс отдельно, отрезки — по длине отрезка (500 м и 1 км растут по-разному)
+const gOf = (r) => (tOf(r) === 'cross' ? 'cross' : `sprint:${r.segM}`);
+const segStr = (m) => (m >= 1000 && m % 1000 === 0 ? `${m / 1000} км` : `${m} м`);
+const gName = (g) => (g === 'cross' ? 'Кросс' : `Отрезки ${segStr(+g.split(':')[1])}`);
+const groups = (runs) => [...new Set(runs.map(gOf))].sort((a, b) => (a === 'cross' ? -1 : b === 'cross' ? 1 : +a.split(':')[1] - +b.split(':')[1]));
 const placeOf = (r) => r.place || (r.speed ? 'tm' : 'out');
 const speedOf = (r) => r.speed || (r.paceSec ? 3600 / r.paceSec : 0);
 const complete = (r) => !TYPES[tOf(r)].interval || (r.done ?? r.reps) >= r.reps;
@@ -33,7 +38,7 @@ const restStr = (sec) => (sec % 60 ? fmtDuration(sec) : `${sec / 60} мин`);
 
 function title(r) {
   const t = tOf(r);
-  if (TYPES[t].interval) return `${TYPES[t].name} ${r.reps}×${r.segM >= 1000 && r.segM % 1000 === 0 ? r.segM / 1000 + ' км' : r.segM + ' м'}`;
+  if (TYPES[t].interval) return `${TYPES[t].name} ${r.reps}×${segStr(r.segM)}`;
   return `Кросс · ${placeOf(r) === 'tm' ? 'дорожка' : 'улица'}`;
 }
 
@@ -42,11 +47,8 @@ export function render(el) {
   root = el || root;
   const runs = sorted();
   root.innerHTML = `
-    <header class="top"><h1>Бег</h1></header>
-    <section class="card run-form${state.settings.runFormOpen ? ' open' : ''}" data-form>
-      <button class="rf-head" data-rf-toggle aria-expanded="${!!state.settings.runFormOpen}"><h2>Записать тренировку</h2><span class="fold-chev">${icon('chevR')}</span></button>
-      <div class="rf-body"><div>${formHtml()}</div></div>
-    </section>
+    <header class="top run-top"><h1>Бег</h1><button class="add-btn" data-add-run aria-label="Записать тренировку">+</button></header>
+    ${runs.length ? '' : `<section class="card run-empty"><p class="muted">Нажмите <b>+</b>, чтобы записать первую тренировку.</p></section>`}
     ${progressHtml(runs)}
     <section data-rhist>
       <h2 class="hist-title">История</h2>
@@ -54,15 +56,7 @@ export function render(el) {
       <div data-weeks>${weeksHtml(runs)}</div>
     </section>`;
   segPill(root);
-  bindForm();
-  const form = root.querySelector('[data-form]');
-  root.querySelector('[data-rf-toggle]').addEventListener('click', (ev) => {
-    const open = !form.classList.contains('open');
-    form.classList.toggle('open', open);
-    ev.currentTarget.setAttribute('aria-expanded', open);
-    state.settings.runFormOpen = open; save();
-    if (open) segPill(form);
-  });
+  root.querySelector('[data-add-run]').addEventListener('click', openForm);
   root.querySelectorAll('[data-prog]').forEach((b) => b.addEventListener('click', () => showProgress(b.dataset.prog)));
   const chips = root.querySelector('[data-rfilter]');
   chips && chips.addEventListener('click', (ev) => {
@@ -159,8 +153,15 @@ function crossBody(place, d = defaults('cross')) {
     <div class="calc-out run-out" data-out>—</div>`;
 }
 
-function bindForm() {
-  const form = root.querySelector('[data-form]');
+// Запись тренировки — шторка снизу, как добавление еды
+function openForm() {
+  const sh = sheet(`<h2>Записать тренировку</h2><div class="run-form" data-form>${formHtml()}</div>`, { tall: true });
+  const form = sh.el.querySelector('[data-form]');
+  bindForm(form, () => { sh.close(); render(); });
+  requestAnimationFrame(() => segPill(form));
+}
+
+function bindForm(form, done) {
   const v = (k) => { const i = form.querySelector(`[data-v="${k}"]`); return i ? i.value : ''; };
   let feel = null;
 
@@ -271,7 +272,7 @@ function bindForm() {
       const r = compute();
       if (!r) return toast(TYPES[type].interval ? 'Укажите скорость, число отрезков и длину отрезка' : 'Заполните время и ' + (r === null && form.querySelector('[data-place] .on')?.dataset.p === 'tm' ? 'скорость' : outMode === 'pace' ? 'темп' : 'дистанцию'));
       if (r.paceSec < 100 || r.paceSec > 1200) return toast('Проверьте цифры: темп выходит ' + fmtPace(r.paceSec) + ' мин/км');
-      const prevBest = bestSpeed(type);
+      const prevBest = bestSpeed(gOf(r));
       const run = { id: uid(), date: v('date') || todayKey(), ...r, distKm: Math.round(r.distKm * 100) / 100, timeSec: Math.round(r.timeSec), feel: feel || undefined, note: v('note').trim() };
       delete run.segSec;
       if (!run.incline) delete run.incline;
@@ -280,7 +281,7 @@ function bindForm() {
       vibrate(20);
       const rec = prevBest && complete(run) && speedOf(run) > prevBest + 0.001;
       toast(rec ? `🏆 Рекорд скорости: ${kmh(speedOf(run))}` : 'Тренировка сохранена', rec ? 3000 : 1800);
-      render();
+      done();
     };
     upd();
   };
@@ -290,12 +291,13 @@ function bindForm() {
 
 // ---------- Прогресс ----------
 // Лучшая скорость, на которой тренировка выполнена полностью
-function bestSpeed(t) {
-  return state.runs.filter((r) => tOf(r) === t && complete(r)).reduce((a, r) => Math.max(a, speedOf(r)), 0);
+function bestSpeed(g) {
+  return state.runs.filter((r) => gOf(r) === g && complete(r)).reduce((a, r) => Math.max(a, speedOf(r)), 0);
 }
 
-function typeStats(t, runs) {
-  const rs = runs.filter((r) => tOf(r) === t).slice().reverse(); // от старых к новым
+function typeStats(g, runs) {
+  const t = g === 'cross' ? 'cross' : 'sprint';
+  const rs = runs.filter((r) => gOf(r) === g).slice().reverse(); // от старых к новым
   if (!rs.length) return null;
   const last = rs[rs.length - 1], first = rs[0];
   const cur = speedOf(last);
@@ -304,21 +306,21 @@ function typeStats(t, runs) {
   // Подсказка прибавить: 2 последние тренировки на текущей скорости выполнены полностью и не «на пределе»
   const recent = rs.slice(-2);
   const ready = TYPES[t].interval && recent.length === 2 && recent.every((r) => Math.abs(speedOf(r) - cur) < 0.05 && complete(r) && r.feel !== 'hard');
-  return { rs, last, first, cur, atCur, best: bestSpeed(t), delta: cur - speedOf(first), ready };
+  return { rs, last, first, cur, atCur, best: bestSpeed(g), delta: cur - speedOf(first), ready };
 }
 
 function progressHtml(runs) {
-  const cards = Object.keys(TYPES).map((t) => {
-    const s = typeStats(t, runs);
+  const cards = groups(runs).map((g) => {
+    const s = typeStats(g, runs);
     if (!s) return '';
-    const T = TYPES[t];
+    const T = TYPES[g === 'cross' ? 'cross' : 'sprint'];
     const sub = T.interval
-      ? `${s.last.reps}×${s.last.segM} м · отдых ${restStr(s.last.restSec || 0)}${complete(s.last) ? '' : ` · <b class="warn">${s.last.done} из ${s.last.reps}</b>`}`
+      ? `${s.last.reps}×${segStr(s.last.segM)} · отдых ${restStr(s.last.restSec || 0)}${complete(s.last) ? '' : ` · <b class="warn">${s.last.done} из ${s.last.reps}</b>`}`
       : `${fmtDuration(s.last.timeSec)} · ${fmt1(s.last.distKm)} км · ${placeOf(s.last) === 'tm' ? 'дорожка' : 'улица'}`;
     const delta = s.rs.length > 1 && Math.abs(s.delta) >= 0.05
       ? `<em class="delta ${s.delta > 0 ? 'up' : 'down'}">${s.delta > 0 ? '+' : '−'}${fmt1(Math.abs(s.delta))} км/ч с ${shortDate(s.first.date)}</em>` : '';
-    return `<button class="run-prog" data-prog="${t}">
-      <span class="rp-head"><b>${T.name}</b>${delta}</span>
+    return `<button class="run-prog" data-prog="${g}">
+      <span class="rp-head"><b>${gName(g)}</b>${delta}</span>
       <span class="rp-main"><b>${kmh(s.cur)}</b><small>${fmtPace(3600 / s.cur)}/км</small></span>
       <span class="rp-sub">${sub}</span>
       <span class="rp-foot">${s.ready ? `<span class="rp-tip">${icon('up')} Пора прибавить: попробуйте ${kmh(s.cur + 0.1)}</span>` : T.interval ? `<span class="muted">${s.atCur} ${plural(s.atCur, 'тренировка', 'тренировки', 'тренировок')} на этой скорости</span>` : ''}
@@ -328,12 +330,12 @@ function progressHtml(runs) {
   return cards ? `<h2 class="hist-title">Прогресс</h2><div class="run-progs">${cards}</div>` : '';
 }
 
-function showProgress(t) {
-  const s = typeStats(t, sorted());
+function showProgress(g) {
+  const s = typeStats(g, sorted());
   if (!s) return;
-  const T = TYPES[t];
+  const T = TYPES[g === 'cross' ? 'cross' : 'sprint'];
   sheet(`
-    <h2>${T.name}</h2>
+    <h2>${gName(g)}</h2>
     <div class="stat-tiles">
       <div class="stat-tile"><b>${kmh(s.cur)}</b><span>сейчас · ${fmtPace(3600 / s.cur)}/км</span></div>
       <div class="stat-tile"><b>${s.best ? kmh(s.best) : '—'}</b><span>рекорд${T.interval ? ' (все отрезки)' : ''}</span></div>
@@ -420,7 +422,7 @@ function weeksHtml(all) {
 function runRow(r) {
   const T = TYPES[tOf(r)];
   // сравнение со скоростью прошлой тренировки того же типа
-  const prev = sorted().find((x) => tOf(x) === tOf(r) && (x.date + x.id) < (r.date + r.id));
+  const prev = sorted().find((x) => gOf(x) === gOf(r) && (x.date + x.id) < (r.date + r.id));
   const dv = prev ? speedOf(r) - speedOf(prev) : 0;
   const delta = prev && Math.abs(dv) >= 0.05 ? `<em class="delta ${dv > 0 ? 'up' : 'down'}">${dv > 0 ? '↑' : '↓'} ${fmt1(Math.abs(dv))}</em>` : '';
   const status = T.interval ? (complete(r) ? '<em class="delta up">✓</em>' : `<em class="delta down">${r.done}/${r.reps}</em>`) : '';
