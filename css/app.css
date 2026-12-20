@@ -174,7 +174,7 @@ sup { font-size: 10px; color: var(--danger); }
   transition: transform .15s;
 }
 .entry { display: flex; width: 100%; align-items: center; gap: 10px; padding: 11px 0; border-top: 1px solid var(--line); text-align: left; transition: transform .15s; }
-.meal .entry:first-of-type { margin-top: 8px; }
+.meal .swipe-row:first-child { margin-top: 8px; }
 .entry-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .entry-name small { display: block; color: var(--muted); font-size: 12px; }
 .entry-macros { display: flex !important; gap: 8px; margin-top: 2px; }
@@ -542,7 +542,7 @@ body:not([data-tab="coach"]) .composer { display: none; }
 .meal-body > div { overflow: hidden; min-height: 0; }
 /* строки еды мягко проявляются и съезжают, каждая чуть позже предыдущей */
 .meal-body .entry { transition: opacity .4s ease, transform .55s cubic-bezier(.32, .72, 0, 1); }
-.meal-body .entry:nth-child(2) { transition-delay: .03s; } .meal-body .entry:nth-child(3) { transition-delay: .06s; } .meal-body .entry:nth-child(n+4) { transition-delay: .09s; }
+.meal-body .swipe-row:nth-child(2) .entry { transition-delay: .03s; } .meal-body .swipe-row:nth-child(3) .entry { transition-delay: .06s; } .meal-body .swipe-row:nth-child(n+4) .entry { transition-delay: .09s; }
 .meal.folded .meal-body { grid-template-rows: 0fr; }
 .meal.folded .meal-body .entry { opacity: 0; transform: translateY(-10px) scale(.98); transition-delay: 0s; transition-duration: .25s, .45s; }
 @media (prefers-reduced-motion: reduce) { .meal-body, .fold-chev { transition: none; } }
@@ -823,3 +823,24 @@ body.scrolled .island-hdr::before { inset: 0; border-radius: 34px; opacity: 1; }
 .run-row { border-top: 1px solid var(--line); }
 .hweek .run-row:first-of-type { margin-top: 8px; }
 .rr-tags { display: inline-flex; gap: 6px; }
+
+/* Свайп влево по еде */
+.swipe-row { position: relative; border-top: 1px solid var(--line); transition: height .32s cubic-bezier(.32, .72, 0, 1); }
+.swipe-row .entry { border-top: 0; position: relative; z-index: 1; touch-action: pan-y; }
+.swipe-del { position: absolute; inset: 3px 0; display: flex; align-items: center; justify-content: flex-end; padding-right: 30px; border-radius: 16px;
+  background: var(--danger); color: #fff; clip-path: inset(0 0 0 calc(100% - var(--sw, 0px)) round 16px); }
+.swipe-del .ico { width: 22px; height: 22px; transition: transform .25s cubic-bezier(.32, .72, 0, 1); }
+.swipe-row.sw-full .swipe-del .ico { transform: translateX(calc(-1 * (var(--sw) - 84px)/2)) scale(1.12); }
+.swipe-row.sw-anim .entry { transition: transform .32s cubic-bezier(.32, .72, 0, 1) !important; transition-delay: 0s !important; }
+.swipe-row.sw-anim .swipe-del { transition: clip-path .32s cubic-bezier(.32, .72, 0, 1); }
+.swipe-row.sw-gone { overflow: hidden; border-top-color: transparent; }
+.meal.folded .meal-body .swipe-row .entry { transition-delay: 0s; }
+.rf-head { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
+.rf-head h2 { margin: 0; }
+.rf-head .fold-chev { transform: none; }
+.run-form.open .rf-head .fold-chev { transform: rotate(90deg); }
+.rf-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .5s cubic-bezier(.32, .72, 0, 1); }
+.rf-body > div { overflow: hidden; min-height: 0; opacity: 0; transition: opacity .3s; }
+.run-form.open .rf-body { grid-template-rows: 1fr; }
+.run-form.open .rf-body > div { opacity: 1; }
+.rf-body > div > .seg:first-child { margin-top: 12px; }

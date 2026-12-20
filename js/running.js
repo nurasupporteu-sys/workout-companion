@@ -43,7 +43,10 @@ export function render(el) {
   const runs = sorted();
   root.innerHTML = `
     <header class="top"><h1>Бег</h1></header>
-    <section class="card run-form" data-form>${formHtml()}</section>
+    <section class="card run-form${state.settings.runFormOpen ? ' open' : ''}" data-form>
+      <button class="rf-head" data-rf-toggle aria-expanded="${!!state.settings.runFormOpen}"><h2>Записать тренировку</h2><span class="fold-chev">${icon('chevR')}</span></button>
+      <div class="rf-body"><div>${formHtml()}</div></div>
+    </section>
     ${progressHtml(runs)}
     <section data-rhist>
       <h2 class="hist-title">История</h2>
@@ -52,6 +55,14 @@ export function render(el) {
     </section>`;
   segPill(root);
   bindForm();
+  const form = root.querySelector('[data-form]');
+  root.querySelector('[data-rf-toggle]').addEventListener('click', (ev) => {
+    const open = !form.classList.contains('open');
+    form.classList.toggle('open', open);
+    ev.currentTarget.setAttribute('aria-expanded', open);
+    state.settings.runFormOpen = open; save();
+    if (open) segPill(form);
+  });
   root.querySelectorAll('[data-prog]').forEach((b) => b.addEventListener('click', () => showProgress(b.dataset.prog)));
   const chips = root.querySelector('[data-rfilter]');
   chips && chips.addEventListener('click', (ev) => {
@@ -114,7 +125,6 @@ function formHtml() {
       <div data-placebody>${crossBody(d.place, d)}</div>`;
   }
   return `
-    <h2>Записать тренировку</h2>
     ${typeSeg}
     <div class="run-body" data-body>${body}
       <div class="feel" data-feel><span class="st-label">Как далось</span><div class="chips">${FEEL.map(([k, n]) => `<button class="chip" data-fv="${k}">${n}</button>`).join('')}</div></div>

@@ -150,12 +150,12 @@ export function render(el) {
         <div class="meal-head"><button class="meal-fold" data-fold="${k}" aria-expanded="${!folded}"><h2>${label}</h2>${list.length ? `<span class="fold-chev">${icon('chevR')}</span>` : ''}</button><span class="muted meal-sum">${list.length ? `<b>${r0(sum)} ккал</b><small>Б: <b class="mp">${r0(mp)}</b> · Ж: <b class="mf">${r0(mf)}</b> · У: <b class="mc">${r0(mc)}</b></small>` : ''}</span>
           <button class="add-btn" data-add="${k}" aria-label="Добавить в ${label}">+</button></div>
         <div class="meal-body"><div>
-        ${list.map((e) => `<button class="entry" data-entry="${e.id}">
+        ${list.map((e) => `<div class="swipe-row" data-sw="${e.id}"><button class="swipe-del" data-sdel tabindex="-1" aria-label="Удалить">${icon('trash')}</button><button class="entry" data-entry="${e.id}">
             <span class="entry-name">${esc(e.name)}${e.approx ? ' <em class="tag">≈</em>' : ''}
               <small class="entry-macros"><span>Б: <b class="mp">${fmt1(e.p)}</b></span><span>Ж: <b class="mf">${fmt1(e.f)}</b></span><span>У: <b class="mc">${fmt1(e.c)}</b></span></small></span>
             <span class="entry-g">${r0(e.g)} г</span>
             <span class="entry-k">${r0(e.kcal)}</span>
-          </button>`).join('')}
+          </button></div>`).join('')}
         </div></div>
       </section>`;
     }).join('')}
@@ -188,7 +188,11 @@ export function render(el) {
     sec.classList.toggle('folded', on);
     sec.querySelector('[data-fold]').setAttribute('aria-expanded', String(!on));
   }
-  root.querySelectorAll('[data-entry]').forEach((b) => b.addEventListener('click', () => openEntry(b.dataset.entry)));
+  root.querySelectorAll('[data-entry]').forEach((b) => b.addEventListener('click', (ev) => {
+    if (b.closest('.swipe-row').classList.contains('sw-open') || b._swiped) { ev.preventDefault(); b._swiped = false; closeSwipes(); return; }
+    openEntry(b.dataset.entry);
+  }));
+  root.querySelectorAll('.swipe-row').forEach(bindSwipe);
 }
 
 function weekChart() {
@@ -212,6 +216,71 @@ function weekChart() {
 }
 
 // ---------- Запись: изменить / удалить ----------
+// ---------- Свайп влево по еде: открыть «Удалить», длинный свайп — сразу удалить ----------
+const SW_OPEN = 84;
+function closeSwipes(except) {
+  document.querySelectorAll('.swipe-row.sw-open').forEach((r) => { if (r !== except) setSwipe(r, 0, true); });
+}
+function setSwipe(row, x, anim) {
+  const e = row.querySelector('.entry');
+  row.classList.toggle('sw-anim', !!anim);
+  e.style.transform = x ? `translateX(${-x}px)` : '';
+  row.style.setProperty('--sw', x + 'px');
+  row.classList.toggle('sw-open', x >= SW_OPEN - 1);
+  row.classList.toggle('sw-full', x > row.offsetWidth * 0.5);
+}
+function swipeDelete(row) {
+  const id = row.dataset.sw;
+  const e = row.querySelector('.entry');
+  vibrate(18);
+  row.classList.add('sw-anim', 'sw-gone');
+  row.style.setProperty('--sw', row.offsetWidth + 'px');
+  e.style.transform = `translateX(${-row.offsetWidth}px)`;
+  row.style.height = row.offsetHeight + 'px';
+  requestAnimationFrame(() => requestAnimationFrame(() => { row.style.height = '0px'; }));
+  setTimeout(() => {
+    const list = state.diary[day] || [];
+    const removed = list.find((x) => x.id === id);
+    state.diary[day] = list.filter((x) => x.id !== id);
+    save(); render();
+    if (removed) toast(`Удалено: ${removed.name}`);
+  }, 380);
+}
+function bindSwipe(row) {
+  const ent = row.querySelector('.entry');
+  let x0 = 0, y0 = 0, base = 0, dx = 0, dir = null;
+  row.addEventListener('touchstart', (ev) => {
+    const t = ev.touches[0];
+    x0 = t.clientX; y0 = t.clientY; dir = null; dx = 0;
+    base = row.classList.contains('sw-open') ? SW_OPEN : 0;
+    closeSwipes(row);
+  }, { passive: true });
+  row.addEventListener('touchmove', (ev) => {
+    const t = ev.touches[0];
+    const mx = t.clientX - x0, my = t.clientY - y0;
+    if (!dir) {
+      if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+      dir = Math.abs(mx) > Math.abs(my) ? 'h' : 'v';
+    }
+    if (dir !== 'h') return;
+    ev.preventDefault();
+    dx = Math.max(0, base - mx);
+    const wasFull = row.classList.contains('sw-full');
+    setSwipe(row, dx, false);
+    if (!wasFull && row.classList.contains('sw-full')) vibrate(10);
+  }, { passive: false });
+  const end = () => {
+    if (dir !== 'h') return;
+    ent._swiped = true;
+    setTimeout(() => { ent._swiped = false; }, 400);
+    if (dx > row.offsetWidth * 0.5) return swipeDelete(row);
+    setSwipe(row, dx > SW_OPEN * 0.55 ? SW_OPEN : 0, true);
+  };
+  row.addEventListener('touchend', end);
+  row.addEventListener('touchcancel', end);
+  row.querySelector('[data-sdel]').addEventListener('click', () => swipeDelete(row));
+}
+
 function openEntry(id) {
   const list = state.diary[day] || [];
   const e = list.find((x) => x.id === id);
