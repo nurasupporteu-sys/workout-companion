@@ -567,7 +567,9 @@ body.scrolled .island-hdr::before { inset: 0; border-radius: 34px; opacity: 1; }
   background: linear-gradient(150deg, var(--accent2), var(--accent) 55%, #6a4dff); box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, .45); }
 .coach-ava svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .coach-ava.live::after { content: ''; position: absolute; right: 0; bottom: 1px; width: 11px; height: 11px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2.5px var(--glass-strong); }
-.coach-title { display: flex; flex-direction: column; min-width: 0; }
+.coach-title { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; width: 0; overflow: hidden; cursor: pointer; }
+.coach-top > .icon-btn, .coach-top > .coach-ava { flex: none; }
+.coach-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .coach-title h1 { font-size: 22px; line-height: 1.15; }
 .coach-title small { font-size: 12.5px; color: var(--muted); font-weight: 500; }
 
@@ -757,7 +759,7 @@ body.scrolled .island-hdr::before { inset: 0; border-radius: 34px; opacity: 1; }
 .coach-top .coach-ava { cursor: pointer; transition: transform .2s; }
 .coach-top .coach-ava:active, .coach-top .coach-title:active { transform: scale(.94); }
 .coach-top .coach-title { text-align: left; transition: transform .2s; }
-.coach-title h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.coach-title h1 { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chats-n { position: absolute; top: -4px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font: 700 11px/18px -apple-system, sans-serif; font-style: normal;
   background: var(--glass-strong); color: var(--text); box-shadow: 0 2px 6px rgba(0, 0, 0, .25), 0 0 0 1px var(--glass-edge); }
 .chat-in { animation: homeIn .4s cubic-bezier(.2, .8, .25, 1); }
@@ -776,3 +778,8 @@ body.scrolled .island-hdr::before { inset: 0; border-radius: 34px; opacity: 1; }
 .cl-row.busy .cl-prev { color: var(--accent); }
 .cl-row .icon-btn.sm { flex: none; opacity: .7; }
 .coach-title h1.chat-name { font-size: 17px; line-height: 1.25; }
+.cl-edit { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 4px 6px 0; animation: homeIn .3s cubic-bezier(.2, .8, .25, 1); }
+.cl-edit input { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 12px; font-weight: 650; }
+.cl-edit .btn { flex: none; width: 38px; height: 38px; padding: 0; display: grid; place-items: center; border-radius: 50%; }
+.cl-edit .btn .ico { width: 18px; height: 18px; stroke-width: 2.6; }
+.cl-row .icon-btn[hidden] { display: none; }

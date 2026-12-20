@@ -90,11 +90,15 @@ function openList() {
           <span class="cl-top"><b data-notr>${esc(c.title)}</b><small>${whenStr(c.ts)}</small></span>
           ${busy === c.id ? '<span class="cl-prev">печатает…</span>' : last ? `<span class="cl-prev">${last.role === 'user' ? 'Вы: ' : ''}<span data-notr>${esc(prev)}</span></span>` : '<span class="cl-prev">Пустой чат</span>'}
         </button>
+        <button class="icon-btn sm" data-ren="${c.id}" aria-label="Переименовать чат">${icon('edit')}</button>
         <button class="icon-btn sm" data-del="${c.id}" aria-label="Удалить чат">${icon('trash')}</button>
       </div>`;
     }).join('') || '<p class="muted center">Чатов пока нет.</p>';
   };
   list.addEventListener('click', async (ev) => {
+    const r = ev.target.closest('[data-ren]');
+    if (r) return renameInline(r.closest('.cl-row'), r.dataset.ren, draw);
+    if (ev.target.closest('.cl-edit')) return;
     const o = ev.target.closest('[data-open]'), d = ev.target.closest('[data-del]');
     if (o) { s.close(); if (o.dataset.open !== state.chatId) openChat(o.dataset.open); return; }
     if (d) {
@@ -105,6 +109,32 @@ function openList() {
   s.el.querySelector('[data-new]').addEventListener('click', () => { s.close(); startNew(); });
   draw();
 }
+// Переименование прямо в строке списка: название превращается в поле ввода
+function renameInline(row, id, redraw) {
+  const c = state.chats.find((x) => x.id === id);
+  if (!c || row.querySelector('.cl-edit')) return;
+  const main = row.querySelector('.cl-main');
+  const box = document.createElement('div');
+  box.className = 'cl-edit';
+  box.innerHTML = `<input value="${esc(c.title)}" maxlength="60" autocomplete="off" enterkeyhint="done"><button class="btn primary sm" data-ok>${icon('check')}</button>`;
+  main.replaceWith(box);
+  row.querySelectorAll('.icon-btn').forEach((b) => (b.hidden = true));
+  const inp = box.querySelector('input');
+  inp.focus(); inp.select();
+  let done = false;
+  const finish = (ok) => {
+    if (done) return;
+    done = true;
+    const t = inp.value.trim();
+    if (ok && t && t !== c.title) { c.title = t; c.named = true; save(); render(); toast('Чат переименован'); }
+    redraw();
+  };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') finish(false); });
+  box.querySelector('[data-ok]').addEventListener('pointerdown', (e) => e.preventDefault());
+  box.querySelector('[data-ok]').addEventListener('click', () => finish(true));
+  inp.addEventListener('blur', () => setTimeout(() => finish(true), 120));
+}
+
 function startNew() {
   const c = cur();
   if (!c.msgs.length) { toast('Это уже новый чат'); return; }
@@ -114,10 +144,12 @@ function startNew() {
 function chatMenu() {
   const c = cur();
   const s = sheet(`
-    <h2>Чат</h2>
+    <h2>Переименовать чат</h2>
     <label class="field"><span>Название</span><input data-title value="${esc(c.title)}" maxlength="60" autocomplete="off"></label>
     <button class="btn primary block" data-save>Сохранить</button>
     <button class="btn danger-text block" data-del>${icon('trash')} Удалить чат</button>`);
+  const ti = s.el.querySelector('[data-title]');
+  ti.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); s.el.querySelector('[data-save]').click(); } });
   s.el.querySelector('[data-save]').addEventListener('click', () => {
     const t = s.el.querySelector('[data-title]').value.trim();
     if (!t) return toast('Введите название');
@@ -171,7 +203,7 @@ export function render(el, switched) {
   root.innerHTML = `
     <header class="top coach-top island-hdr">
       <button class="coach-ava${G.hasKey() ? ' live' : ''}" data-chats aria-label="Все чаты"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>${others > 0 ? `<em class="chats-n">${state.chats.length}</em>` : ''}</button>
-      <button class="grow coach-title" data-chats>${msgs.length ? `<h1 class="chat-name" data-notr>${esc(chat.title)}</h1>` : '<h1>Тренер</h1>'}<small>${!G.hasKey() ? 'нужен ключ Gemini' : typing ? 'печатает…' : busy ? 'отвечает в другом чате…' : msgs.length ? 'Тренер · Gemini' : 'Gemini · на связи'}</small></button>
+      <div class="coach-title" data-chats role="button" tabindex="0">${msgs.length ? `<h1 class="chat-name" data-notr>${esc(chat.title)}</h1>` : '<h1>Тренер</h1>'}<small>${!G.hasKey() ? 'нужен ключ Gemini' : typing ? 'печатает…' : busy ? 'отвечает в другом чате…' : msgs.length ? 'Тренер · Gemini' : 'Gemini · на связи'}</small></div>
       <button class="icon-btn sm" data-new aria-label="Новый чат">${icon('compose')}</button>
       ${msgs.length ? `<button class="icon-btn sm" data-menu aria-label="Меню чата">${icon('more')}</button>` : ''}
     </header>

@@ -69,7 +69,7 @@ const D = {
 
   // ---------- Тренер: чаты ----------
   'Все чаты': 'All chats', 'Чаты': 'Chats', 'Новый чат': 'New chat', 'Меню чата': 'Chat menu', 'Чат': 'Chat', 'Название': 'Name',
-  'Удалить чат': 'Delete chat', 'Пустой чат': 'Empty chat', 'Чатов пока нет.': 'No chats yet.', 'Вы:': 'You:', 'Тренер · Gemini': 'Coach · Gemini',
+  'Удалить чат': 'Delete chat', 'Переименовать чат': 'Rename chat', 'Чат переименован': 'Chat renamed', 'Пустой чат': 'Empty chat', 'Чатов пока нет.': 'No chats yet.', 'Вы:': 'You:', 'Тренер · Gemini': 'Coach · Gemini',
   'отвечает в другом чате…': 'replying in another chat…', 'Это уже новый чат': 'This is already a new chat', 'Введите название': 'Enter a name',
   'Тренер ещё отвечает': 'The coach is still replying', 'Тренер отвечает в другом чате — подождите': 'The coach is replying in another chat — please wait',
   'Подождите, тренер ещё отвечает в этом чате': 'Wait, the coach is still replying in this chat', 'Подождите, тренер ещё отвечает': 'Wait, the coach is still replying',
