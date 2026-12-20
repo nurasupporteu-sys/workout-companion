@@ -39,7 +39,10 @@ let kbBound = false, kbIdle = 0;
 function placeComposer() {
   const c = document.querySelector('.composer'), vv = window.visualViewport;
   if (!c || !vv || !document.body.classList.contains('kb-open')) return;
-  const top = Math.round(vv.pageTop + vv.height - c.offsetHeight - 8);
+  // Не ниже конца содержимого: иначе поле само удлиняет страницу, и её можно листать в пустоту
+  const main = document.querySelector('main');
+  const end = main.getBoundingClientRect().bottom + window.scrollY + parseFloat(getComputedStyle(document.body).paddingBottom || 0);
+  const top = Math.round(Math.min(vv.pageTop + vv.height, end) - c.offsetHeight - 8);
   const first = !c.classList.contains('kb-abs');
   const before = first ? c.getBoundingClientRect().top : 0;
   c.classList.add('kb-abs');
