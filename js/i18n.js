@@ -119,6 +119,20 @@ const D = {
   'Пропустить': 'Skip', 'Пора!': 'Time!',
 
   // ---------- Бег ----------
+  'км/ч с': 'km/h since', 'Кросс': 'Easy run', 'Спринты': 'Sprints', 'Полуспринты': 'Tempo intervals', 'Записать тренировку': 'Log workout',
+  'Скорость на дорожке': 'Treadmill speed', 'Отрезков': 'Intervals', 'Выполнено': 'Completed', 'Отрезок, м': 'Interval, m',
+  'Отдых, мин': 'Rest, min', 'Наклон, %': 'Incline, %', 'Как далось': 'How it felt', 'Легко': 'Easy', 'Нормально': 'OK', 'На пределе': 'All-out',
+  'легко': 'easy', 'нормально': 'ok', 'на пределе': 'all-out',
+  'Дорожка': 'Treadmill', 'Улица': 'Outdoors', 'дорожка': 'treadmill', 'улица': 'outdoors', 'Скорость, км/ч': 'Speed, km/h',
+  'самочувствие…': 'how you felt…', 'Меньше': 'Less', 'Больше': 'More', 'отрезок': 'interval', 'всего': 'total', 'Темп': 'Pace',
+  'Укажите скорость, число отрезков и длину отрезка': 'Enter speed, number of intervals and interval length',
+  'Заполните время и': 'Enter time and', 'скорость': 'speed', 'Тренировка сохранена': 'Workout saved', '🏆 Рекорд скорости:': '🏆 Speed record:',
+  'Прогресс': 'Progress', 'отдых': 'rest', 'из': 'of', 'на этой скорости': 'at this speed', 'Пора прибавить: попробуйте': 'Time to speed up: try',
+  'сейчас': 'now', 'рекорд (все отрезки)': 'record (all intervals)', 'рекорд': 'record',
+  'Скорость на каждой тренировке.': 'Speed in each workout.', 'Пустая точка — выполнены не все отрезки.': 'Hollow dot — not all intervals completed.',
+  'Последние тренировки': 'Recent workouts', 'Здесь появятся пробежки.': 'Your runs will appear here.', 'Скорость': 'Speed', 'Отрезки': 'Intervals',
+  'каждый': 'each', 'Отдых': 'Rest', 'Время': 'Time', 'Где': 'Where', 'Дистанция': 'Distance', 'Наклон': 'Incline', 'Заметка': 'Note',
+  'Удалить эту тренировку?': 'Delete this workout?', 'Эта неделя': 'This week', 'Прошлая неделя': 'Last week', 'мин': 'min',
   'Время + темп': 'Time + pace', 'Время + дистанция': 'Time + distance', 'Время (мин или мм:сс)': 'Time (min or mm:ss)',
   'Напр. 25 или 20:30': 'E.g. 25 or 20:30', 'или 20:30': 'or 20:30', 'Темп, мин/км': 'Pace, min/km', 'Дистанция, км': 'Distance, km',
   'Заметка (интервалы, самочувствие)': 'Note (intervals, how you felt)', 'Сохранить пробежку': 'Save run', 'За 7 дней': 'Last 7 days',
@@ -343,7 +357,7 @@ export function tr(s) {
     })
     // Б/Ж/У перед числом → P/F/C; единицы после числа
     .replace(new RegExp(`(?<![${CYR}])([БЖУ])(?=:|\\s*[\\d−-])`, 'g'), (m) => ({ Б: 'P', Ж: 'F', У: 'C' }[m]))
-    .replace(new RegExp(`(\\d)(\\s?)(г|с|т|ч|мин)(?![${CYR}])`, 'g'), (m, d, sp, u) => d + sp + ({ г: 'g', с: 's', т: 't', ч: 'h', мин: 'min' }[u]))
+    .replace(new RegExp(`(\\d)(\\s?)(г|с|т|ч|мин|м)(?![${CYR}])`, 'g'), (m, d, sp, u) => d + sp + ({ г: 'g', с: 's', т: 't', ч: 'h', мин: 'min', м: 'm' }[u]))
     .replace(/«/g, '“').replace(/»/g, '”')
     .replace(/\u0000(\d+)\u0000/g, (_, i) => kept[i]);
 }

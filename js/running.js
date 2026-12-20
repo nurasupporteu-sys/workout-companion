@@ -1,112 +1,465 @@
-// Вкладка «Бег»: два режима ввода, остальное считается.
-//   время + темп   -> расстояние = время / темп
-//   время + дистанция -> темп = время / дистанция
+// Вкладка «Бег»: кросс и интервалы (спринты, полуспринты) — в основном на беговой дорожке.
+// На дорожке вводится скорость в км/ч, темп и дистанция считаются сами.
+// Прогресс интервалов — ступеньки скорости: со временем выставляешь чуть быстрее.
 import { state, save } from './store.js';
-import { esc, uid, todayKey, prettyDate, shortDate, num, r1, fmt1, sheet, confirmSheet, toast, parseDuration, parsePace, fmtDuration, fmtPace } from './util.js';
+import { icon } from './icons.js';
+import {
+  esc, uid, todayKey, parseKey, shiftKey, prettyDate, shortDate, num, r1, fmt1, sheet, confirmSheet, toast,
+  parseDuration, parsePace, fmtDuration, fmtPace, segPill, vibrate,
+} from './util.js';
 
 let root = null;
-let mode = 'pace'; // 'pace' — знаю темп; 'dist' — знаю дистанцию
+let type = 'sprint';        // тип в форме записи
+let outMode = 'dist';       // кросс на улице: 'pace' — знаю темп, 'dist' — знаю дистанцию
+let filter = 'all';
+let weeksShown = 6;
 
+export const TYPES = {
+  cross: { name: 'Кросс', interval: false },
+  sprint: { name: 'Спринты', interval: true, segM: 500, rest: 120, reps: 5 },
+  semi: { name: 'Полуспринты', interval: true, segM: 1000, rest: 120, reps: 3 },
+};
+const FEEL = [['easy', 'Легко'], ['ok', 'Нормально'], ['hard', 'На пределе']];
+
+// Старые записи без типа — кросс на улице
+const tOf = (r) => r.type || 'cross';
+const placeOf = (r) => r.place || (r.speed ? 'tm' : 'out');
+const speedOf = (r) => r.speed || (r.paceSec ? 3600 / r.paceSec : 0);
+const complete = (r) => !TYPES[tOf(r)].interval || (r.done ?? r.reps) >= r.reps;
+const sorted = () => [...state.runs].sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
+const lastOf = (t) => sorted().find((r) => tOf(r) === t);
+const kmh = (v) => `${fmt1(v)} км/ч`;
+const restStr = (sec) => (sec % 60 ? fmtDuration(sec) : `${sec / 60} мин`);
+
+function title(r) {
+  const t = tOf(r);
+  if (TYPES[t].interval) return `${TYPES[t].name} ${r.reps}×${r.segM >= 1000 && r.segM % 1000 === 0 ? r.segM / 1000 + ' км' : r.segM + ' м'}`;
+  return `Кросс · ${placeOf(r) === 'tm' ? 'дорожка' : 'улица'}`;
+}
+
+// ---------- Экран ----------
 export function render(el) {
   root = el || root;
-  const runs = [...state.runs].sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
-  const weekAgo = todayKey(new Date(Date.now() - 6 * 864e5));
-  const week = runs.filter((r) => r.date >= weekAgo);
-  const wkKm = week.reduce((a, r) => a + r.distKm, 0);
-  const wkSec = week.reduce((a, r) => a + r.timeSec, 0);
-
+  const runs = sorted();
   root.innerHTML = `
     <header class="top"><h1>Бег</h1></header>
-    <section class="card">
-      <div class="seg">
-        <button class="${mode === 'pace' ? 'on' : ''}" data-mode="pace">Время + темп</button>
-        <button class="${mode === 'dist' ? 'on' : ''}" data-mode="dist">Время + дистанция</button>
-      </div>
-      <label class="field"><span>Дата</span><input type="date" data-date value="${todayKey()}"></label>
-      <div class="grid2">
-        <label class="field big"><span>Время (мин или мм:сс)</span><input data-time inputmode="decimal" placeholder="20 или 20:30"></label>
-        ${mode === 'pace'
-          ? '<label class="field big"><span>Темп, мин/км</span><input data-pace inputmode="decimal" placeholder="4:30"></label>'
-          : '<label class="field big"><span>Дистанция, км</span><input data-dist inputmode="decimal" placeholder="5,2"></label>'}
-      </div>
-      <div class="calc-out" data-out>—</div>
-      <input class="note" data-note placeholder="Заметка (интервалы, самочувствие)">
-      <button class="btn primary block" data-save>Сохранить пробежку</button>
-    </section>
-    <section class="card">
-      <h2>За 7 дней</h2>
-      <p class="stat-line"><b>${fmt1(wkKm)}</b> км · <b>${week.length}</b> пробеж. · средний темп <b>${wkKm ? fmtPace(wkSec / wkKm) : '—'}</b></p>
-      ${chart(runs)}
-    </section>
-    <section class="card">
-      <h2>История</h2>
-      ${runs.length ? runs.slice(0, 50).map((r) => `
-        <button class="entry" data-run="${r.id}">
-          <span class="entry-name">${prettyDate(r.date)}${r.note ? `<small>${esc(r.note)}</small>` : ''}</span>
-          <span class="entry-g">${fmtDuration(r.timeSec)} · ${fmtPace(r.paceSec)}/км</span>
-          <span class="entry-k">${fmt1(r.distKm)} км</span>
-        </button>`).join('') : '<p class="muted">Пробежек пока нет.</p>'}
+    <section class="card run-form" data-form>${formHtml()}</section>
+    ${progressHtml(runs)}
+    <section data-rhist>
+      <h2 class="hist-title">История</h2>
+      ${filterHtml(runs)}
+      <div data-weeks>${weeksHtml(runs)}</div>
     </section>`;
+  segPill(root);
+  bindForm();
+  root.querySelectorAll('[data-prog]').forEach((b) => b.addEventListener('click', () => showProgress(b.dataset.prog)));
+  const chips = root.querySelector('[data-rfilter]');
+  chips && chips.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-f]');
+    if (!b || b.dataset.f === filter) return;
+    filter = b.dataset.f; weeksShown = 6;
+    chips.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    const w = root.querySelector('[data-weeks]');
+    w.innerHTML = weeksHtml(sorted());
+    w.classList.remove('home-in'); void w.offsetWidth; w.classList.add('home-in');
+    bindWeeks();
+  });
+  bindWeeks();
+}
 
-  const $ = (s) => root.querySelector(s);
+// ---------- Форма записи ----------
+function defaults(t) {
+  const last = lastOf(t);
+  const d = TYPES[t];
+  if (d.interval) {
+    return {
+      speed: last ? last.speed : '', reps: last ? last.reps : d.reps, segM: last ? last.segM : d.segM,
+      rest: last ? last.restSec : d.rest, incline: last && last.incline ? last.incline : '',
+    };
+  }
+  return { place: last ? placeOf(last) : 'tm', speed: last && last.speed ? last.speed : '', time: last ? Math.round(last.timeSec / 60) : 20, incline: last && last.incline ? last.incline : '' };
+}
+
+function formHtml() {
+  const d = defaults(type), T = TYPES[type];
+  const typeSeg = `<div class="seg" data-type>${Object.entries(TYPES).map(([k, v]) => `<button data-t="${k}" class="${k === type ? 'on' : ''}">${v.name}</button>`).join('')}</div>`;
+  const stepper = (key, val, label, step, unit) => `
+    <div class="stepper" data-step="${key}" data-by="${step}">
+      <span class="st-label">${label}</span>
+      <div class="st-row"><button class="st-btn" data-d="-1" aria-label="Меньше">−</button>
+        <input data-v="${key}" inputmode="decimal" value="${val === '' ? '' : esc(String(val).replace('.', ','))}" placeholder="—">
+        <button class="st-btn" data-d="1" aria-label="Больше">+</button></div>
+      ${unit ? `<span class="st-unit">${unit}</span>` : ''}
+    </div>`;
+  let body;
+  if (T.interval) {
+    body = `
+      ${stepper('speed', d.speed, 'Скорость на дорожке', 0.1, 'км/ч')}
+      <div class="calc-out run-out" data-out>—</div>
+      <div class="grid2">
+        ${stepper('reps', d.reps, 'Отрезков', 1, '')}
+        ${stepper('done', d.reps, 'Выполнено', 1, '')}
+      </div>
+      <div class="grid3">
+        <label class="field"><span>Отрезок, м</span><input data-v="segM" inputmode="numeric" value="${d.segM}"></label>
+        <label class="field"><span>Отдых, мин</span><input data-v="rest" inputmode="decimal" value="${fmtRest(d.rest)}"></label>
+        <label class="field"><span>Наклон, %</span><input data-v="incline" inputmode="decimal" value="${d.incline === '' ? '' : String(d.incline).replace('.', ',')}" placeholder="—"></label>
+      </div>`;
+  } else {
+    body = `
+      <div class="seg sm" data-place>
+        <button data-p="tm" class="${d.place === 'tm' ? 'on' : ''}">Дорожка</button>
+        <button data-p="out" class="${d.place === 'out' ? 'on' : ''}">Улица</button>
+      </div>
+      <div data-placebody>${crossBody(d.place, d)}</div>`;
+  }
+  return `
+    <h2>Записать тренировку</h2>
+    ${typeSeg}
+    <div class="run-body" data-body>${body}
+      <div class="feel" data-feel><span class="st-label">Как далось</span><div class="chips">${FEEL.map(([k, n]) => `<button class="chip" data-fv="${k}">${n}</button>`).join('')}</div></div>
+      <div class="grid2">
+        <label class="field"><span>Дата</span><input type="date" data-v="date" value="${todayKey()}"></label>
+        <label class="field"><span>Заметка</span><input data-v="note" placeholder="самочувствие…"></label>
+      </div>
+      <button class="btn primary block" data-save>Сохранить</button>
+    </div>`;
+}
+const fmtRest = (sec) => (sec % 60 ? fmt1(sec / 60) : String(sec / 60));
+
+function crossBody(place, d = defaults('cross')) {
+  if (place === 'tm') {
+    return `<div class="grid2">
+        <label class="field big"><span>Скорость, км/ч</span><input data-v="speed" inputmode="decimal" value="${d.speed === '' ? '' : String(d.speed).replace('.', ',')}" placeholder="11"></label>
+        <label class="field big"><span>Время (мин или мм:сс)</span><input data-v="time" data-colon inputmode="decimal" value="${d.time || ''}" placeholder="20"></label>
+      </div>
+      <label class="field"><span>Наклон, %</span><input data-v="incline" inputmode="decimal" value="${d.incline === '' ? '' : String(d.incline).replace('.', ',')}" placeholder="—"></label>
+      <div class="calc-out run-out" data-out>—</div>`;
+  }
+  return `<div class="seg sm" data-outmode>
+      <button class="${outMode === 'dist' ? 'on' : ''}" data-om="dist">Время + дистанция</button>
+      <button class="${outMode === 'pace' ? 'on' : ''}" data-om="pace">Время + темп</button>
+    </div>
+    <div class="grid2">
+      <label class="field big"><span>Время (мин или мм:сс)</span><input data-v="time" data-colon inputmode="decimal" placeholder="20 или 20:30"></label>
+      ${outMode === 'pace'
+        ? '<label class="field big"><span>Темп, мин/км</span><input data-v="pace" data-colon inputmode="decimal" placeholder="5:30"></label>'
+        : '<label class="field big"><span>Дистанция, км</span><input data-v="dist" inputmode="decimal" placeholder="3,5"></label>'}
+    </div>
+    <div class="calc-out run-out" data-out>—</div>`;
+}
+
+function bindForm() {
+  const form = root.querySelector('[data-form]');
+  const v = (k) => { const i = form.querySelector(`[data-v="${k}"]`); return i ? i.value : ''; };
+  let feel = null;
+
+  // Что получится: темп, время отрезка, дистанция
   const compute = () => {
-    const t = parseDuration($('[data-time]').value);
-    if (mode === 'pace') {
-      const p = parsePace($('[data-pace]').value);
-      return t > 0 && p > 0 ? { timeSec: t, paceSec: p, distKm: t / p } : null;
+    const T = TYPES[type];
+    if (T.interval) {
+      const speed = num(v('speed')), reps = Math.round(num(v('reps'))), done = Math.min(reps, Math.round(num(v('done')))), segM = num(v('segM'));
+      if (!(speed > 0 && reps > 0 && segM > 0)) return null;
+      const paceSec = 3600 / speed, distKm = (done * segM) / 1000;
+      return { type, place: 'tm', speed: r1(speed), reps, done: Math.max(0, done), segM, restSec: Math.round(num(v('rest')) * 60), incline: num(v('incline')) || 0, paceSec, distKm, timeSec: distKm * paceSec, segSec: (segM / 1000) * paceSec };
     }
-    const d = num($('[data-dist]').value);
-    return t > 0 && d > 0 ? { timeSec: t, paceSec: t / d, distKm: d } : null;
+    const place = form.querySelector('[data-place] .on').dataset.p;
+    const t = parseDuration(v('time'));
+    if (place === 'tm') {
+      const speed = num(v('speed'));
+      if (!(t > 0 && speed > 0)) return null;
+      return { type, place, speed: r1(speed), timeSec: t, paceSec: 3600 / speed, distKm: (t * speed) / 3600, incline: num(v('incline')) || 0 };
+    }
+    if (outMode === 'pace') {
+      const p = parsePace(v('pace'));
+      return t > 0 && p > 0 ? { type, place, timeSec: t, paceSec: p, distKm: t / p } : null;
+    }
+    const d = num(v('dist'));
+    return t > 0 && d > 0 ? { type, place, timeSec: t, paceSec: t / d, distKm: d } : null;
   };
   const upd = () => {
+    const out = form.querySelector('[data-out]');
     const r = compute();
-    $('[data-out]').innerHTML = r
-      ? (mode === 'pace' ? `Дистанция: <b>${fmt1(r.distKm)} км</b>` : `Темп: <b>${fmtPace(r.paceSec)} мин/км</b>`) +
-        `<span>${fmt1(3600 / r.paceSec)} км/ч</span>`
-      : '—';
+    if (!out) return;
+    if (!r) { out.innerHTML = '—'; return; }
+    out.innerHTML = TYPES[type].interval
+      ? `Темп <b>${fmtPace(r.paceSec)}</b>/км <span>отрезок ${fmtDuration(r.segSec)}</span><span>всего ${fmt1(r.distKm)} км</span>`
+      : `<b>${fmt1(r.distKm)} км</b> <span>темп ${fmtPace(r.paceSec)}/км</span><span>${fmt1(3600 / r.paceSec)} км/ч</span>`;
   };
-  root.querySelectorAll('[data-time],[data-pace],[data-dist]').forEach((i) => i.addEventListener('input', upd));
-  // Время и темп: пробел (или запятая/точка с цифровой клавиатуры iOS) сразу превращается в «:»
-  root.querySelectorAll('[data-time],[data-pace]').forEach((i) => i.addEventListener('input', () => {
-    const pos = i.selectionStart;
-    const v = i.value.replace(/[\s,.;/\-]/g, ':').replace(/[^\d:]/g, '').replace(/:{2,}/g, ':').replace(/^:/, '');
-    if (v !== i.value) {
-      i.value = v;
-      try { i.setSelectionRange(pos, pos); } catch {}
-      upd();
-    }
-  }));
-  root.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { mode = b.dataset.mode; render(); }));
-  $('[data-save]').addEventListener('click', () => {
-    const r = compute();
-    if (!r) return toast('Заполните время и ' + (mode === 'pace' ? 'темп' : 'дистанцию'));
-    if (r.paceSec < 120 || r.paceSec > 1200) return toast('Проверьте цифры: темп выходит ' + fmtPace(r.paceSec) + ' мин/км');
-    state.runs.push({ id: uid(), date: $('[data-date]').value || todayKey(), mode, ...r, distKm: Math.round(r.distKm * 100) / 100, note: $('[data-note]').value.trim() });
-    save(); toast('Пробежка сохранена'); render();
+
+  form.querySelector('[data-type]').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-t]');
+    if (!b || b.dataset.t === type) return;
+    type = b.dataset.t;
+    const keepPill = form.querySelector('[data-type]');
+    form.querySelectorAll('[data-type] button').forEach((x) => x.classList.toggle('on', x === b));
+    // перерисовываем только тело формы, переключатель с «таблеткой» остаётся
+    const tmp = document.createElement('div');
+    tmp.innerHTML = formHtml();
+    const body = form.querySelector('[data-body]');
+    body.replaceWith(tmp.querySelector('[data-body]'));
+    keepPill && segPill(form);
+    form.querySelector('[data-body]').classList.add('home-in');
+    bindForm.rebind();
   });
-  root.querySelectorAll('[data-run]').forEach((b) => b.addEventListener('click', async () => {
-    const r = state.runs.find((x) => x.id === b.dataset.run);
-    if (await confirmSheet(`${prettyDate(r.date)}: ${fmt1(r.distKm)} км за ${fmtDuration(r.timeSec)}, темп ${fmtPace(r.paceSec)}. Удалить пробежку?`)) {
-      state.runs = state.runs.filter((x) => x.id !== r.id); save(); render();
+
+  const bindBody = () => {
+    feel = null;
+    segPill(form);
+    // Степперы: −/+ и связь «Отрезков» → «Выполнено»
+    form.querySelectorAll('[data-step]').forEach((st) => {
+      const inp = st.querySelector('input'), by = num(st.dataset.by);
+      st.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => {
+        const cur = num(inp.value) || (st.dataset.step === 'speed' ? 10 : 0);
+        let nv = Math.max(st.dataset.step === 'speed' ? 1 : 0, Math.round((cur + by * +b.dataset.d) * 10) / 10);
+        if (st.dataset.step === 'done') nv = Math.min(nv, num(v('reps')) || nv);
+        const prevReps = num(v('reps'));
+        inp.value = String(nv).replace('.', ',');
+        if (st.dataset.step === 'reps') {
+          const di = form.querySelector('[data-v="done"]');
+          if (di && (num(di.value) === prevReps || num(di.value) > nv)) di.value = String(nv);
+        }
+        vibrate(6);
+        upd();
+      }));
+    });
+    const repsI = form.querySelector('[data-v="reps"]'), doneI = form.querySelector('[data-v="done"]');
+    if (repsI && doneI) {
+      let prev = num(repsI.value);
+      repsI.addEventListener('input', () => { if (num(doneI.value) === prev || num(doneI.value) > num(repsI.value)) doneI.value = repsI.value; prev = num(repsI.value); });
     }
+    form.querySelectorAll('[data-v]').forEach((i) => i.addEventListener('input', upd));
+    // Время и темп: пробел, запятая или точка сразу превращаются в «:»
+    form.querySelectorAll('[data-colon]').forEach((i) => i.addEventListener('input', () => {
+      const pos = i.selectionStart;
+      const nv = i.value.replace(/[\s,.;/\-]/g, ':').replace(/[^\d:]/g, '').replace(/:{2,}/g, ':').replace(/^:/, '');
+      if (nv !== i.value) { i.value = nv; try { i.setSelectionRange(pos, pos); } catch {} upd(); }
+    }));
+    const pl = form.querySelector('[data-place]');
+    pl && pl.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-p]');
+      if (!b || b.classList.contains('on')) return;
+      pl.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+      form.querySelector('[data-placebody]').innerHTML = crossBody(b.dataset.p);
+      bindBody();
+    });
+    const om = form.querySelector('[data-outmode]');
+    om && om.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-om]');
+      if (!b || b.dataset.om === outMode) return;
+      outMode = b.dataset.om;
+      form.querySelector('[data-placebody]').innerHTML = crossBody('out');
+      bindBody();
+    });
+    form.querySelectorAll('[data-fv]').forEach((b) => {
+      b.onclick = () => {
+        feel = feel === b.dataset.fv ? null : b.dataset.fv;
+        form.querySelectorAll('[data-fv]').forEach((x) => x.classList.toggle('on', x.dataset.fv === feel));
+      };
+    });
+    form.querySelector('[data-save]').onclick = () => {
+      const r = compute();
+      if (!r) return toast(TYPES[type].interval ? 'Укажите скорость, число отрезков и длину отрезка' : 'Заполните время и ' + (r === null && form.querySelector('[data-place] .on')?.dataset.p === 'tm' ? 'скорость' : outMode === 'pace' ? 'темп' : 'дистанцию'));
+      if (r.paceSec < 100 || r.paceSec > 1200) return toast('Проверьте цифры: темп выходит ' + fmtPace(r.paceSec) + ' мин/км');
+      const prevBest = bestSpeed(type);
+      const run = { id: uid(), date: v('date') || todayKey(), ...r, distKm: Math.round(r.distKm * 100) / 100, timeSec: Math.round(r.timeSec), feel: feel || undefined, note: v('note').trim() };
+      delete run.segSec;
+      if (!run.incline) delete run.incline;
+      state.runs.push(run);
+      save();
+      vibrate(20);
+      const rec = prevBest && complete(run) && speedOf(run) > prevBest + 0.001;
+      toast(rec ? `🏆 Рекорд скорости: ${kmh(speedOf(run))}` : 'Тренировка сохранена', rec ? 3000 : 1800);
+      render();
+    };
+    upd();
+  };
+  bindForm.rebind = bindBody;
+  bindBody();
+}
+
+// ---------- Прогресс ----------
+// Лучшая скорость, на которой тренировка выполнена полностью
+function bestSpeed(t) {
+  return state.runs.filter((r) => tOf(r) === t && complete(r)).reduce((a, r) => Math.max(a, speedOf(r)), 0);
+}
+
+function typeStats(t, runs) {
+  const rs = runs.filter((r) => tOf(r) === t).slice().reverse(); // от старых к новым
+  if (!rs.length) return null;
+  const last = rs[rs.length - 1], first = rs[0];
+  const cur = speedOf(last);
+  let atCur = 0;
+  for (let i = rs.length - 1; i >= 0 && Math.abs(speedOf(rs[i]) - cur) < 0.05; i--) atCur++;
+  // Подсказка прибавить: 2 последние тренировки на текущей скорости выполнены полностью и не «на пределе»
+  const recent = rs.slice(-2);
+  const ready = TYPES[t].interval && recent.length === 2 && recent.every((r) => Math.abs(speedOf(r) - cur) < 0.05 && complete(r) && r.feel !== 'hard');
+  return { rs, last, first, cur, atCur, best: bestSpeed(t), delta: cur - speedOf(first), ready };
+}
+
+function progressHtml(runs) {
+  const cards = Object.keys(TYPES).map((t) => {
+    const s = typeStats(t, runs);
+    if (!s) return '';
+    const T = TYPES[t];
+    const sub = T.interval
+      ? `${s.last.reps}×${s.last.segM} м · отдых ${restStr(s.last.restSec || 0)}${complete(s.last) ? '' : ` · <b class="warn">${s.last.done} из ${s.last.reps}</b>`}`
+      : `${fmtDuration(s.last.timeSec)} · ${fmt1(s.last.distKm)} км · ${placeOf(s.last) === 'tm' ? 'дорожка' : 'улица'}`;
+    const delta = s.rs.length > 1 && Math.abs(s.delta) >= 0.05
+      ? `<em class="delta ${s.delta > 0 ? 'up' : 'down'}">${s.delta > 0 ? '+' : '−'}${fmt1(Math.abs(s.delta))} км/ч с ${shortDate(s.first.date)}</em>` : '';
+    return `<button class="run-prog" data-prog="${t}">
+      <span class="rp-head"><b>${T.name}</b>${delta}</span>
+      <span class="rp-main"><b>${kmh(s.cur)}</b><small>${fmtPace(3600 / s.cur)}/км</small></span>
+      <span class="rp-sub">${sub}</span>
+      <span class="rp-foot">${s.ready ? `<span class="rp-tip">${icon('up')} Пора прибавить: попробуйте ${kmh(s.cur + 0.1)}</span>` : T.interval ? `<span class="muted">${s.atCur} ${plural(s.atCur, 'тренировка', 'тренировки', 'тренировок')} на этой скорости</span>` : ''}
+        ${s.best ? `<span class="rp-rec">${icon('trophy')} ${kmh(s.best)}</span>` : ''}</span>
+    </button>`;
+  }).join('');
+  return cards ? `<h2 class="hist-title">Прогресс</h2><div class="run-progs">${cards}</div>` : '';
+}
+
+function showProgress(t) {
+  const s = typeStats(t, sorted());
+  if (!s) return;
+  const T = TYPES[t];
+  sheet(`
+    <h2>${T.name}</h2>
+    <div class="stat-tiles">
+      <div class="stat-tile"><b>${kmh(s.cur)}</b><span>сейчас · ${fmtPace(3600 / s.cur)}/км</span></div>
+      <div class="stat-tile"><b>${s.best ? kmh(s.best) : '—'}</b><span>рекорд${T.interval ? ' (все отрезки)' : ''}</span></div>
+      <div class="stat-tile"><b>${s.rs.length}</b><span>${plural(s.rs.length, 'тренировка', 'тренировки', 'тренировок')}</span></div>
+    </div>
+    ${stepChart(s.rs)}
+    <p class="muted small">Скорость на каждой тренировке. ${T.interval ? 'Пустая точка — выполнены не все отрезки.' : ''}</p>
+    <h3>Последние тренировки</h3>
+    ${s.rs.slice(-10).reverse().map((r) => `<div class="hist-ex"><b>${shortDate(r.date)}</b><span>${kmh(speedOf(r))} · ${T.interval ? (complete(r) ? `${r.reps}×${r.segM} м` : `${r.done} из ${r.reps} × ${r.segM} м`) : `${fmtDuration(r.timeSec)}, ${fmt1(r.distKm)} км`}${r.feel ? ' · ' + FEEL.find((f) => f[0] === r.feel)[1].toLowerCase() : ''}</span></div>`).join('')}`, { tall: true });
+}
+
+// Ступеньки скорости: каждое повышение — шаг вверх
+function stepChart(rs) {
+  const vals = rs.map(speedOf);
+  const W = 320, H = 150, L = 36, R = 10, T = 12, B = 22;
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi - lo < 0.6) { const m = (hi + lo) / 2; lo = m - 0.4; hi = m + 0.4; }
+  const pad = (hi - lo) * 0.15; lo -= pad; hi += pad;
+  const x = (i) => (rs.length === 1 ? (L + W - R) / 2 : L + (i / (rs.length - 1)) * (W - L - R));
+  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  let d = `M${r1(x(0))},${r1(y(vals[0]))}`;
+  for (let i = 1; i < rs.length; i++) d += ` H${r1(x(i))} V${r1(y(vals[i]))}`;
+  const area = `${d} V${H - B} H${r1(x(0))} Z`;
+  const grid = [0, 0.5, 1].map((f) => { const v = lo + (hi - lo) * f; return `<line x1="${L}" x2="${W - R}" y1="${r1(y(v))}" y2="${r1(y(v))}"/><text x="${L - 6}" y="${r1(y(v)) + 3}" text-anchor="end">${fmt1(v)}</text>`; }).join('');
+  return `<svg class="line-chart big step-chart" viewBox="0 0 ${W} ${H}">
+    <defs><linearGradient id="rsg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".26"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+    <g class="grid">${grid}</g>
+    ${rs.length > 1 ? `<path class="area" d="${area}" fill="url(#rsg)"/><path class="step" d="${d}"/>` : ''}
+    ${rs.map((r, i) => `<circle cx="${r1(x(i))}" cy="${r1(y(vals[i]))}" r="3.6" class="${complete(r) ? '' : 'miss'}"/>`).join('')}
+    <text x="${L}" y="${H - 6}">${shortDate(rs[0].date)}</text>${rs.length > 1 ? `<text x="${W - R}" y="${H - 6}" text-anchor="end">${shortDate(rs[rs.length - 1].date)}</text>` : ''}
+  </svg>`;
+}
+
+// ---------- История ----------
+const MONTHS_G = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+function mondayOf(k) {
+  const d = parseKey(k);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return todayKey(d);
+}
+function weekLabel(mon) {
+  const cur = mondayOf(todayKey());
+  if (mon === cur) return 'Эта неделя';
+  if (mon === shiftKey(cur, -7)) return 'Прошлая неделя';
+  const a = parseKey(mon), b = parseKey(shiftKey(mon, 6));
+  return a.getMonth() === b.getMonth()
+    ? `${a.getDate()}–${b.getDate()} ${MONTHS_G[b.getMonth()]}`
+    : `${a.getDate()} ${MONTHS_G[a.getMonth()]} – ${b.getDate()} ${MONTHS_G[b.getMonth()]}`;
+}
+function plural(n, one, few, many) {
+  const m10 = n % 10, m100 = n % 100;
+  return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
+}
+function hoursMin(sec) {
+  const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+  return h ? `${h} ч ${m} мин` : `${m} мин`;
+}
+
+function filterHtml(runs) {
+  const present = Object.keys(TYPES).filter((t) => runs.some((r) => tOf(r) === t));
+  if (present.length < 2) { filter = 'all'; return ''; }
+  if (filter !== 'all' && !present.includes(filter)) filter = 'all';
+  return `<div class="seg chips" data-rfilter>${[['all', 'Все'], ...present.map((t) => [t, TYPES[t].name])].map(([k, n]) => `<button data-f="${k}" class="${k === filter ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+}
+
+function weeksHtml(all) {
+  if (!all.length) return '<section class="card"><p class="muted">Здесь появятся пробежки.</p></section>';
+  const runs = all.filter((r) => filter === 'all' || tOf(r) === filter);
+  const weeks = [];
+  for (const r of runs) {
+    const m = mondayOf(r.date);
+    if (!weeks.length || weeks[weeks.length - 1].mon !== m) weeks.push({ mon: m, rs: [] });
+    weeks[weeks.length - 1].rs.push(r);
+  }
+  return weeks.slice(0, weeksShown).map(({ mon, rs }) => {
+    const km = rs.reduce((a, r) => a + r.distKm, 0), sec = rs.reduce((a, r) => a + r.timeSec, 0);
+    return `<section class="card hweek">
+      <div class="hweek-head"><h3>${weekLabel(mon)}</h3><span class="muted small">${rs.length} ${plural(rs.length, 'тренировка', 'тренировки', 'тренировок')} · ${fmt1(km)} км · ${hoursMin(sec)}</span></div>
+      ${rs.map(runRow).join('')}
+    </section>`;
+  }).join('') + (weeks.length > weeksShown ? '<button class="btn ghost block" data-more-runs>Показать ещё</button>' : '');
+}
+
+function runRow(r) {
+  const T = TYPES[tOf(r)];
+  // сравнение со скоростью прошлой тренировки того же типа
+  const prev = sorted().find((x) => tOf(x) === tOf(r) && (x.date + x.id) < (r.date + r.id));
+  const dv = prev ? speedOf(r) - speedOf(prev) : 0;
+  const delta = prev && Math.abs(dv) >= 0.05 ? `<em class="delta ${dv > 0 ? 'up' : 'down'}">${dv > 0 ? '↑' : '↓'} ${fmt1(Math.abs(dv))}</em>` : '';
+  const status = T.interval ? (complete(r) ? '<em class="delta up">✓</em>' : `<em class="delta down">${r.done}/${r.reps}</em>`) : '';
+  return `<button class="hw-row run-row" data-run="${r.id}">
+    <span class="hw-name"><b>${esc(title(r))}</b><small>${prettyDate(r.date)} · ${T.interval ? `${fmt1(r.distKm)} км` : `${fmtDuration(r.timeSec)} · ${fmt1(r.distKm)} км`}${r.note ? ' · ' + esc(r.note) : ''}</small></span>
+    <span class="hw-vol"><b>${kmh(speedOf(r))}</b><span class="rr-tags">${status}${delta}</span></span>
+  </button>`;
+}
+
+function bindWeeks() {
+  root.querySelectorAll('[data-run]').forEach((b) => b.addEventListener('click', () => showRun(b.dataset.run)));
+  root.querySelectorAll('[data-more-runs]').forEach((b) => b.addEventListener('click', () => {
+    weeksShown += 6;
+    root.querySelector('[data-weeks]').innerHTML = weeksHtml(sorted());
+    bindWeeks();
   }));
 }
 
-function chart(runs) {
-  const pts = runs.slice(0, 12).reverse();
-  if (pts.length < 2) return '';
-  const W = 300, H = 90;
-  const lo = Math.min(...pts.map((r) => r.paceSec)) - 10, hi = Math.max(...pts.map((r) => r.paceSec)) + 10;
-  const x = (i) => (i / (pts.length - 1)) * (W - 20) + 10;
-  const y = (v) => ((v - lo) / (hi - lo)) * (H - 10) + 5; // быстрее темп — выше
-  return `<svg class="line-chart" viewBox="0 0 ${W} ${H + 16}">
-    <polyline points="${pts.map((r, i) => `${x(i)},${y(r.paceSec)}`).join(' ')}"/>
-    ${pts.map((r, i) => `<circle cx="${x(i)}" cy="${y(r.paceSec)}" r="3.5"/>`).join('')}
-    <text x="4" y="${H + 14}">${shortDate(pts[0].date)}</text><text x="${W - 4}" y="${H + 14}" text-anchor="end">${shortDate(pts[pts.length - 1].date)}</text>
-  </svg><p class="muted small">Темп последних пробежек (выше — быстрее)</p>`;
+function showRun(id) {
+  const r = state.runs.find((x) => x.id === id);
+  if (!r) return;
+  const T = TYPES[tOf(r)];
+  const rows = [
+    ['Дата', prettyDate(r.date)],
+    ['Скорость', `${kmh(speedOf(r))} · ${fmtPace(r.paceSec)}/км`],
+    ...(T.interval ? [
+      ['Отрезки', `${r.done ?? r.reps} из ${r.reps} × ${r.segM} м (${fmtDuration((r.segM / 1000) * r.paceSec)} каждый)`],
+      ['Отдых', restStr(r.restSec || 0)],
+    ] : [['Время', fmtDuration(r.timeSec)], ['Где', placeOf(r) === 'tm' ? 'дорожка' : 'улица']]),
+    ['Дистанция', `${fmt1(r.distKm)} км`],
+    ...(r.incline ? [['Наклон', `${fmt1(r.incline)} %`]] : []),
+    ...(r.feel ? [['Как далось', FEEL.find((f) => f[0] === r.feel)[1]]] : []),
+    ...(r.note ? [['Заметка', esc(r.note)]] : []),
+  ];
+  const s = sheet(`<h2>${esc(title(r))}</h2>
+    ${rows.map(([k, val]) => `<div class="hist-ex"><b>${k}</b><span>${val}</span></div>`).join('')}
+    <button class="btn danger-text block" data-del>Удалить</button>`);
+  s.el.querySelector('[data-del]').addEventListener('click', async () => {
+    if (!(await confirmSheet('Удалить эту тренировку?'))) return;
+    state.runs = state.runs.filter((x) => x.id !== id); save(); s.close(); render();
+  });
 }
 
+// Для Gemini: краткая сводка последних пробежек
 export function contextSummary() {
-  return [...state.runs].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5)
-    .map((r) => `${r.date}: ${fmt1(r.distKm)} км за ${fmtDuration(r.timeSec)}, темп ${fmtPace(r.paceSec)}/км`).join('\n');
+  return sorted().slice(0, 6).map((r) => {
+    const T = TYPES[tOf(r)];
+    return T.interval
+      ? `${r.date}: ${T.name} ${r.done ?? r.reps}/${r.reps}×${r.segM} м на ${fmt1(speedOf(r))} км/ч (темп ${fmtPace(r.paceSec)}), отдых ${restStr(r.restSec || 0)}${r.feel ? ', ' + r.feel : ''}`
+      : `${r.date}: кросс (${placeOf(r) === 'tm' ? 'дорожка' : 'улица'}) ${fmt1(r.distKm)} км за ${fmtDuration(r.timeSec)}, ${fmt1(speedOf(r))} км/ч, темп ${fmtPace(r.paceSec)}/км`;
+  }).join('\n');
 }

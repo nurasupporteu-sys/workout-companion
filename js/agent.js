@@ -6,7 +6,7 @@ import { isEn } from './i18n.js';
 import { MEALS, addEntryOn, calc, foodById, searchFoods, saveFood, dayTotals } from './nutrition.js';
 import { allExercises, exById } from './strength.js';
 import { MUSCLE_GROUPS } from './exercises.js';
-import { uid, todayKey, num, r0, r1, parseDuration, parsePace, fmtDuration, fmtPace } from './util.js';
+import { uid, todayKey, num, r0, r1, fmt1, parseDuration, parsePace, fmtDuration, fmtPace } from './util.js';
 
 const MEAL_KEYS = MEALS.map((m) => m[0]);
 const mealName = (k) => (MEALS.find((m) => m[0] === k) || [, k])[1];
@@ -94,14 +94,17 @@ export const TOOLS = [
   },
   {
     name: 'log_run',
-    description: 'Записать пробежку. Нужно время и либо темп, либо дистанция — остальное посчитается.',
+    description: 'Записать беговую тренировку. Кросс: время и скорость дорожки (км/ч), темп или дистанция. Интервалы (sprint — спринты, по умолчанию 500 м; semi — полуспринты, 1000 м): скорость дорожки, число отрезков и сколько выполнено — время и дистанция посчитаются.',
     parameters: {
       type: 'OBJECT',
       properties: {
-        date: DATE, time: S('Длительность: минуты ("20") или "мм:сс" / "ч:мм:сс"'),
-        pace: S('Темп мин/км, "4:30"'), distance_km: N('Дистанция, км'), note: S('Заметка'),
+        date: DATE, type: S('cross | sprint | semi (по умолчанию cross)'),
+        time: S('Кросс: длительность — минуты ("20") или "мм:сс"'),
+        speed_kmh: N('Скорость на беговой дорожке, км/ч'), pace: S('Темп мин/км, "4:30"'), distance_km: N('Дистанция кросса, км'),
+        reps: N('Интервалы: число отрезков'), reps_done: N('Интервалы: сколько выполнено (по умолчанию все)'),
+        segment_m: N('Интервалы: длина отрезка, м'), rest_sec: N('Интервалы: отдых между отрезками, с'),
+        feel: S('easy | ok | hard — как далось'), note: S('Заметка'),
       },
-      required: ['time'],
     },
   },
   {
@@ -241,15 +244,30 @@ const HANDLERS = {
     return { result: { ok: true }, actions: [`Вес ${d}: ${r1(w)} кг`] };
   },
 
-  log_run({ date, time, pace, distance_km, note }) {
-    const t = parseDuration(time);
-    let p = pace ? parsePace(pace) : 0, dist = num(distance_km);
-    if (t <= 0 || (!p && !dist)) return { result: { error: 'нужно время и темп или дистанция' } };
-    if (p) dist = t / p; else p = t / dist;
-    const run = { id: uid(), date: validDate(date), mode: pace ? 'pace' : 'dist', timeSec: t, paceSec: p, distKm: Math.round(dist * 100) / 100, note: note || '' };
+  log_run({ date, type, time, speed_kmh, pace, distance_km, reps, reps_done, segment_m, rest_sec, feel, note }) {
+    const t0 = ['sprint', 'semi'].includes(type) ? type : 'cross';
+    const speed = num(speed_kmh);
+    const fv = ['easy', 'ok', 'hard'].includes(feel) ? feel : undefined;
+    let run;
+    if (t0 !== 'cross') {
+      const n = Math.round(num(reps)), seg = num(segment_m) || (t0 === 'sprint' ? 500 : 1000);
+      const done = reps_done != null ? Math.min(n, Math.round(num(reps_done))) : n;
+      const p = speed > 0 ? 3600 / speed : parsePace(pace);
+      if (!(n > 0 && p > 0)) return { result: { error: 'для интервалов нужны скорость (или темп) и число отрезков' } };
+      const dist = (done * seg) / 1000;
+      run = { id: uid(), date: validDate(date), type: t0, place: 'tm', speed: speed > 0 ? r1(speed) : r1(3600 / p), reps: n, done, segM: seg, restSec: Math.round(num(rest_sec)) || 120, paceSec: p, distKm: Math.round(dist * 100) / 100, timeSec: Math.round(dist * p), feel: fv, note: note || '' };
+    } else {
+      const t = parseDuration(time);
+      let p = speed > 0 ? 3600 / speed : pace ? parsePace(pace) : 0, dist = num(distance_km);
+      if (t <= 0 || (!p && !dist)) return { result: { error: 'нужно время и скорость, темп или дистанция' } };
+      if (p) dist = t / p; else p = t / dist;
+      run = { id: uid(), date: validDate(date), type: 'cross', place: speed > 0 ? 'tm' : 'out', ...(speed > 0 ? { speed: r1(speed) } : {}), timeSec: t, paceSec: p, distKm: Math.round(dist * 100) / 100, feel: fv, note: note || '' };
+    }
+    if (!run.feel) delete run.feel;
     state.runs.push(run);
     save();
-    return { result: { distance_km: run.distKm, pace: fmtPace(p) }, actions: [`Пробежка ${run.date}: ${run.distKm} км за ${fmtDuration(t)}, темп ${fmtPace(p)}`] };
+    const what = run.type === 'cross' ? `${run.distKm} км за ${fmtDuration(run.timeSec)}` : `${run.done}/${run.reps}×${run.segM} м на ${fmt1(3600 / run.paceSec)} км/ч`;
+    return { result: { distance_km: run.distKm, pace: fmtPace(run.paceSec) }, actions: [`Бег ${run.date}: ${what}, темп ${fmtPace(run.paceSec)}`] };
   },
 
   get_training() {
@@ -265,7 +283,7 @@ const HANDLERS = {
           exercises: w.exercises.map((e) => ({ exercise: exById(e.exId).name, sets: e.sets.map((s) => `${s.kg}x${s.reps}${s.fail ? ' (отказ)' : ''}`) })),
         })),
         recent_runs: [...state.runs].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6)
-          .map((r) => ({ date: r.date, km: r.distKm, time: fmtDuration(r.timeSec), pace: fmtPace(r.paceSec) })),
+          .map((r) => ({ date: r.date, type: r.type || 'cross', km: r.distKm, time: fmtDuration(r.timeSec), pace: fmtPace(r.paceSec), speed_kmh: r.speed || undefined, reps: r.reps, reps_done: r.done, segment_m: r.segM, feel: r.feel })),
       },
     };
   },

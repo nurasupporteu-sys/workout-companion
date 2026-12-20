@@ -783,3 +783,43 @@ body.scrolled .island-hdr::before { inset: 0; border-radius: 34px; opacity: 1; }
 .cl-edit .btn { flex: none; width: 38px; height: 38px; padding: 0; display: grid; place-items: center; border-radius: 50%; }
 .cl-edit .btn .ico { width: 18px; height: 18px; stroke-width: 2.6; }
 .cl-row .icon-btn[hidden] { display: none; }
+
+/* ---------- Бег ---------- */
+.run-form h2 { margin-bottom: 10px; }
+.run-form .seg.sm { margin-bottom: 10px; }
+.stepper { display: flex; flex-direction: column; gap: 5px; margin-bottom: 8px; }
+.st-label { font-size: 13px; color: var(--muted); font-weight: 600; }
+.st-row { display: flex; align-items: center; gap: 8px; }
+.st-row input { flex: 1; min-width: 0; text-align: center; font-size: 22px; font-weight: 750; padding: 10px 6px; font-variant-numeric: tabular-nums; }
+.st-btn { flex: none; width: 46px; height: 46px; border-radius: 50%; background: var(--fill); font-size: 24px; font-weight: 500; line-height: 1; transition: transform .15s, background .2s; }
+.st-btn:active { transform: scale(.88); background: var(--fill2); }
+.st-unit { font-size: 12px; color: var(--muted); text-align: center; margin-top: -2px; }
+.grid2 .stepper .st-row input { font-size: 20px; }
+.grid2 .stepper .st-btn { width: 40px; height: 40px; font-size: 21px; }
+.run-out { margin-top: 4px; }
+.feel { margin: 6px 0 2px; }
+.feel .chips { margin: 6px 0 8px; }
+.feel .chip { transition: background .25s, color .25s, transform .15s; }
+.feel .chip.on { background: var(--accent); color: #fff; }
+.run-progs { display: grid; gap: 10px; margin-bottom: 8px; }
+.run-prog { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 14px 16px; border-radius: 26px;
+  background: var(--glass); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); transition: transform .15s; }
+.run-prog:active { transform: scale(.98); }
+.rp-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.rp-head b { font-size: 15px; font-weight: 700; }
+.rp-main { display: flex; align-items: baseline; gap: 8px; }
+.rp-main b { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.rp-main small { color: var(--muted); font-size: 14px; font-weight: 600; }
+.rp-sub { font-size: 13px; color: var(--muted); }
+.rp-sub .warn { color: var(--warn); }
+.rp-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; margin-top: 2px; }
+.rp-tip { display: inline-flex; align-items: center; gap: 4px; color: var(--ok); font-weight: 650; }
+.rp-tip .ico { width: 14px; height: 14px; stroke-width: 2.6; }
+.rp-rec { display: inline-flex; align-items: center; gap: 4px; color: #ffb340; font-weight: 700; margin-left: auto; flex: none; white-space: nowrap; }
+.rp-rec .ico { width: 15px; height: 15px; }
+.step-chart .step { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
+.step-chart .area { stroke: none; }
+.step-chart circle.miss { fill: var(--glass-strong); stroke: var(--accent); stroke-width: 2; }
+.run-row { border-top: 1px solid var(--line); }
+.hweek .run-row:first-of-type { margin-top: 8px; }
+.rr-tags { display: inline-flex; gap: 6px; }
