@@ -172,7 +172,7 @@ export function render(el) {
   root.querySelector('[data-cal]').addEventListener('click', openCalendar);
   root.querySelector('[data-streak]').addEventListener('click', openStreak);
   root.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
-    setFold(b.dataset.add, false); openAdd(b.dataset.add);
+    openAdd(b.dataset.add);
   }));
   // Свернуть/развернуть приём пищи (запоминается)
   root.querySelectorAll('[data-fold]').forEach((b) => b.addEventListener('click', () => {
