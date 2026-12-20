@@ -8,12 +8,127 @@ import * as Strength from './strength.js';
 import * as Running from './running.js';
 import * as Media from './media.js';
 import * as MediaStore from './mediastore.js';
-import { esc, todayKey, r0, toast, confirmSheet, sheet } from './util.js';
+import { esc, todayKey, prettyDate, r0, toast, confirmSheet, sheet } from './util.js';
+import { isEn } from './i18n.js';
 
 let root = null;
-let busy = false;
+let busy = null;             // id чата, в котором тренер сейчас печатает
 let pending = [];            // вложения к следующему сообщению: { kind, label, thumb, parts } или { loading: true }
 const mediaParts = new Map(); // ts сообщения -> части с файлами (только в памяти, до перезапуска)
+
+// ---------- Чаты ----------
+// Старый единый чат переносим в первый чат списка
+function migrate() {
+  if (!Array.isArray(state.chats)) state.chats = [];
+  if (state.chat && state.chat.length && !state.chats.length) {
+    const first = state.chat.find((m) => m.role === 'user');
+    state.chats.push({ id: 'c' + Date.now().toString(36), title: autoTitle(first ? first.text : ''), ts: state.chat[state.chat.length - 1].ts, msgs: state.chat });
+    state.chat = [];
+    save();
+  }
+}
+function autoTitle(text) {
+  const t = (text || '').replace(/\s+/g, ' ').trim();
+  if (!t) return 'Новый чат';
+  return t.length > 38 ? t.slice(0, 36).replace(/\s\S*$/, '') + '…' : t;
+}
+// Пустые чаты, из которых ушли, не копятся в списке
+function dropEmpty(keepId) {
+  const before = state.chats.length;
+  state.chats = state.chats.filter((c) => c.msgs.length || c.id === keepId || busy === c.id);
+  return before !== state.chats.length;
+}
+function newChat() {
+  dropEmpty(null);
+  const c = { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), title: 'Новый чат', ts: Date.now(), msgs: [] };
+  state.chats.unshift(c);
+  state.chatId = c.id;
+  save();
+  return c;
+}
+// Текущий чат (создаётся, если чатов ещё нет)
+function cur() {
+  migrate();
+  return state.chats.find((c) => c.id === state.chatId) || state.chats[0] || newChat();
+}
+function openChat(id) {
+  dropEmpty(id);
+  state.chatId = id; pending = []; save(); render(true);
+}
+function deleteMedia(c) {
+  for (const m of c.msgs) (m.media || []).forEach((_, i) => MediaStore.del(`${m.ts}:${i}`).catch(() => {}));
+}
+async function deleteChat(id) {
+  const c = state.chats.find((x) => x.id === id);
+  if (!c) return false;
+  if (c.msgs.length && !(await confirmSheet(`Удалить чат «${c.title}»? Сообщения и прикреплённые файлы удалятся.`, 'Удалить чат'))) return false;
+  deleteMedia(c);
+  state.chats = state.chats.filter((x) => x.id !== id);
+  if (state.chatId === id) state.chatId = state.chats[0] ? state.chats[0].id : null;
+  save();
+  return true;
+}
+function whenStr(ts) {
+  const d = new Date(ts), k = todayKey(d), t = todayKey();
+  if (k === t) return d.toLocaleTimeString(isEn ? 'en-GB' : 'ru-RU', { hour: '2-digit', minute: '2-digit' });
+  return prettyDate(k);
+}
+
+// Список чатов
+function openList() {
+  const s = sheet(`
+    <div class="chats-head"><h2>Чаты</h2><button class="btn primary sm" data-new>${icon('compose')} Новый чат</button></div>
+    <div class="chat-list" data-list></div>`, { tall: true });
+  const list = s.el.querySelector('[data-list]');
+  const draw = () => {
+    const cs = [...state.chats].sort((a, b) => b.ts - a.ts);
+    list.innerHTML = cs.map((c) => {
+      const last = c.msgs[c.msgs.length - 1];
+      const prev = last ? last.text.replace(/[*#_]/g, '').replace(/\s+/g, ' ').slice(0, 90) : '';
+      return `<div class="cl-row${c.id === state.chatId ? ' on' : ''}${busy === c.id ? ' busy' : ''}">
+        <button class="cl-main" data-open="${c.id}">
+          <span class="cl-top"><b data-notr>${esc(c.title)}</b><small>${whenStr(c.ts)}</small></span>
+          ${busy === c.id ? '<span class="cl-prev">печатает…</span>' : last ? `<span class="cl-prev">${last.role === 'user' ? 'Вы: ' : ''}<span data-notr>${esc(prev)}</span></span>` : '<span class="cl-prev">Пустой чат</span>'}
+        </button>
+        <button class="icon-btn sm" data-del="${c.id}" aria-label="Удалить чат">${icon('trash')}</button>
+      </div>`;
+    }).join('') || '<p class="muted center">Чатов пока нет.</p>';
+  };
+  list.addEventListener('click', async (ev) => {
+    const o = ev.target.closest('[data-open]'), d = ev.target.closest('[data-del]');
+    if (o) { s.close(); if (o.dataset.open !== state.chatId) openChat(o.dataset.open); return; }
+    if (d) {
+      if (busy === d.dataset.del) return toast('Подождите, тренер ещё отвечает в этом чате');
+      if (await deleteChat(d.dataset.del)) { draw(); render(true); }
+    }
+  });
+  s.el.querySelector('[data-new]').addEventListener('click', () => { s.close(); startNew(); });
+  draw();
+}
+function startNew() {
+  const c = cur();
+  if (!c.msgs.length) { toast('Это уже новый чат'); return; }
+  newChat(); pending = []; render(true);
+}
+// Меню текущего чата: переименовать, удалить
+function chatMenu() {
+  const c = cur();
+  const s = sheet(`
+    <h2>Чат</h2>
+    <label class="field"><span>Название</span><input data-title value="${esc(c.title)}" maxlength="60" autocomplete="off"></label>
+    <button class="btn primary block" data-save>Сохранить</button>
+    <button class="btn danger-text block" data-del>${icon('trash')} Удалить чат</button>`);
+  s.el.querySelector('[data-save]').addEventListener('click', () => {
+    const t = s.el.querySelector('[data-title]').value.trim();
+    if (!t) return toast('Введите название');
+    c.title = t; c.named = true; save(); s.close(); render();
+  });
+  s.el.querySelector('[data-del]').addEventListener('click', async () => {
+    if (busy === c.id) return toast('Подождите, тренер ещё отвечает');
+    s.close();
+    if (await deleteChat(c.id)) render(true);
+  });
+}
 
 // Мини-markdown: **жирный**, списки, заголовки, переносы строк
 function md(text) {
@@ -47,23 +162,27 @@ function contextText() {
   ].join('\n');
 }
 
-export function render(el) {
-  root = el || root;
-  const msgs = state.chat;
+export function render(el, switched) {
+  if (el && el.nodeType === 1) root = el; else if (el === true) switched = true;
+  const chat = cur();
+  const msgs = chat.msgs;
+  const typing = busy === chat.id;
+  const others = state.chats.length - 1;
   root.innerHTML = `
     <header class="top coach-top island-hdr">
-      <span class="coach-ava${G.hasKey() ? ' live' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg></span>
-      <div class="grow coach-title"><h1>Тренер</h1><small>${!G.hasKey() ? 'нужен ключ Gemini' : busy ? 'печатает…' : 'Gemini · на связи'}</small></div>
-      ${msgs.length ? `<button class="icon-btn sm" data-clear aria-label="Очистить чат">${icon('trash')}</button>` : ''}
+      <button class="coach-ava${G.hasKey() ? ' live' : ''}" data-chats aria-label="Все чаты"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>${others > 0 ? `<em class="chats-n">${state.chats.length}</em>` : ''}</button>
+      <button class="grow coach-title" data-chats>${msgs.length ? `<h1 class="chat-name" data-notr>${esc(chat.title)}</h1>` : '<h1>Тренер</h1>'}<small>${!G.hasKey() ? 'нужен ключ Gemini' : typing ? 'печатает…' : busy ? 'отвечает в другом чате…' : msgs.length ? 'Тренер · Gemini' : 'Gemini · на связи'}</small></button>
+      <button class="icon-btn sm" data-new aria-label="Новый чат">${icon('compose')}</button>
+      ${msgs.length ? `<button class="icon-btn sm" data-menu aria-label="Меню чата">${icon('more')}</button>` : ''}
     </header>
     ${!G.hasKey() ? `<section class="card"><p>Чтобы задавать вопросы, добавьте бесплатный ключ Gemini API: <b>Ещё → Настройки</b>. Там же инструкция, где его взять.</p></section>` : ''}
-    <div class="chat" data-chat>
+    <div class="chat${switched ? ' chat-in' : ''}" data-chat>
       ${msgs.length ? '' : `<div class="chat-empty">
         <p class="muted">Спросите про технику, программу или питание. Например:</p>
         ${['Как правильно делать румынскую тягу?', 'Чем добрать 150 г белка за день?', 'Почему не растёт жим лёжа?'].map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}
       </div>`}
-      ${msgs.map((m) => `<div class="msg ${m.role}">${mediaHtml(m)}${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : md(m.text)}${actionsHtml(m)}</div>`).join('')}
-      ${busy ? '<div class="msg model typing"><span></span><span></span><span></span></div>' : ''}
+      ${msgs.map((m) => `<div class="msg ${m.role}">${mediaHtml(m)}${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : md(m.text)}${actionsHtml(m, msgs)}</div>`).join('')}
+      ${typing ? '<div class="msg model typing"><span></span><span></span><span></span></div>' : ''}
     </div>
     <div class="composer">
       <div class="attach-row" data-attach-row></div>
@@ -71,6 +190,10 @@ export function render(el) {
       <textarea data-input rows="1" placeholder="Вопрос тренеру…"></textarea>
       <button class="send" data-send aria-label="Отправить" ${busy ? 'disabled' : ''}>${icon('up')}</button>
     </div>`;
+  root.querySelectorAll('[data-chats]').forEach((b) => b.addEventListener('click', openList));
+  root.querySelector('[data-new]').addEventListener('click', startNew);
+  const mn = root.querySelector('[data-menu]');
+  mn && mn.addEventListener('click', chatMenu);
   const input = root.querySelector('[data-input]');
   const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; };
   input.addEventListener('input', grow);
@@ -80,16 +203,12 @@ export function render(el) {
   root.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => view(b.dataset.view)));
   root.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => send(b.dataset.q)));
   root.querySelectorAll('[data-undo]').forEach((b) => b.addEventListener('click', async () => {
-    const m = state.chat.find((x) => String(x.ts) === b.dataset.undo);
+    const m = cur().msgs.find((x) => String(x.ts) === b.dataset.undo);
     if (!m || !(await confirmSheet('Отменить все изменения из этого ответа?', 'Отменить изменения'))) return;
     if (Agent.undo(m.ts)) { m.undone = true; save(); toast('Изменения отменены'); }
     else toast('Отменить нельзя: после этого данные менялись вручную', 3500);
     render();
   }));
-  const clr = root.querySelector('[data-clear]');
-  clr && clr.addEventListener('click', async () => {
-    if (await confirmSheet('Очистить историю чата? Прикреплённые файлы тоже удалятся.', 'Очистить')) { state.chat = []; save(); MediaStore.clear().catch(() => {}); render(); }
-  });
   requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
 }
 
@@ -106,7 +225,7 @@ async function view(key) {
   try { rec = await MediaStore.get(key); } catch (e) { err = e && e.message; }
   if (!rec) {
     const [ts, i] = key.split(':');
-    const item = state.chat.find((m) => String(m.ts) === ts)?.media?.[+i];
+    const item = state.chats.flatMap((c) => c.msgs).find((m) => String(m.ts) === ts)?.media?.[+i];
     return toast(err ? 'Не удалось открыть хранилище: ' + err
       : item && item.saved ? 'Файл пропал из памяти приложения — пришлите его заново'
       : 'Это вложение отправлено до обновления — сам файл тогда не сохранялся', 4000);
@@ -149,9 +268,9 @@ async function attach() {
   }
 }
 
-function actionsHtml(m) {
+function actionsHtml(m, msgs) {
   if (!m.actions || !m.actions.length) return '';
-  const last = state.chat.filter((x) => x.actions && x.actions.length).pop() === m;
+  const last = msgs.filter((x) => x.actions && x.actions.length).pop() === m;
   return `<div class="actions">${m.actions.map((a) => `<div>${esc(a)}</div>`).join('')}
     ${m.undone ? '<p class="undone">Изменения отменены</p>' : last && Agent.canUndo(m.ts) ? `<button class="undo" data-undo="${m.ts}">${icon('undo')} Отменить</button>` : ''}</div>`;
 }
@@ -190,23 +309,26 @@ async function ask(history, contextText) {
 
 async function send(text) {
   text = (text || '').trim();
-  if (busy) return;
+  if (busy) return toast(busy === cur().id ? 'Тренер ещё отвечает' : 'Тренер отвечает в другом чате — подождите');
   if (pending.some((a) => a.loading)) return toast('Подождите, файл ещё обрабатывается');
   if (!text && !pending.length) return;
   if (!G.hasKey()) return toast('Добавьте ключ Gemini в «Ещё» → «Настройки»', 3500);
   const files = pending;
   const size = files.reduce((a, f) => a + f.parts.reduce((b, p) => b + (p.inline_data ? p.inline_data.data.length : 0), 0), 0);
   if (size > 18 * 1024 * 1024) return toast('Вложения слишком большие для одного сообщения — отправьте по одному', 4000);
+  const chat = cur();              // ответ придёт в этот чат, даже если вы переключитесь
   const ts = Date.now();
   if (files.length) mediaParts.set(ts, files.flatMap((f) => f.parts));
-  state.chat.push({
+  chat.msgs.push({
     role: 'user', text: text || 'Посмотри вложение.', ts,
     media: files.length ? files.map((f) => ({ kind: f.kind, label: f.label, thumb: f.thumb })) : undefined,
   });
+  if (!chat.named && chat.msgs.filter((m) => m.role === 'user').length === 1) chat.title = autoTitle(text || (files[0] && files[0].label));
+  chat.ts = ts;
   pending = [];
-  busy = true; save(); render();
+  busy = chat.id; save(); render();
   // Сохраняем оригиналы сразу, чтобы их можно было пересмотреть
-  const msg = state.chat[state.chat.length - 1];
+  const msg = chat.msgs[chat.msgs.length - 1];
   for (const [i, f] of files.entries()) {
     if (!f.file) continue;
     try { await MediaStore.put(`${ts}:${i}`, f.file); msg.media[i].saved = true; }
@@ -214,19 +336,23 @@ async function send(text) {
   }
   save();
   try {
-    const r = await ask(state.chat, state.settings.shareContext ? contextText() : '');
-    state.chat.push({ role: 'model', text: r.text, ts: r.tag, actions: r.actions.length ? r.actions : undefined });
+    const r = await ask(chat.msgs, state.settings.shareContext ? contextText() : '');
+    chat.msgs.push({ role: 'model', text: r.text, ts: r.tag, actions: r.actions.length ? r.actions : undefined });
+    chat.ts = Date.now();
     if (r.actions.length) Agent.markAfter(r.tag);
   } catch (e) {
-    state.chat.pop();
-    pending = files;                // вложения возвращаем, чтобы можно было отправить ещё раз
+    chat.msgs.pop();
     mediaParts.delete(ts);
     files.forEach((f, i) => MediaStore.del(`${ts}:${i}`).catch(() => {}));
     toast(e.message, 4000);
-    busy = false; save(); render();
-    root.querySelector('[data-input]').value = text;
+    busy = null; save();
+    if (cur() === chat) {
+      pending = files;                // вложения возвращаем, чтобы можно было отправить ещё раз
+      if (root.isConnected) { render(); root.querySelector('[data-input]').value = text; }
+    } else if (root.isConnected) render();
     return;
   }
-  busy = false; save();
+  busy = null; save();
+  if (cur() !== chat) toast(`Тренер ответил в чате «${chat.title}»`, 3000);
   if (root.isConnected) render();
 }

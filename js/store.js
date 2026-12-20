@@ -23,7 +23,9 @@ const DEFAULTS = () => ({
   workouts: [],     // завершённые и текущая тренировки
   activeWorkout: null,
   runs: [],         // [{id,date,timeSec,paceSec,distKm,mode,note}]
-  chat: [],         // [{role:'user'|'model', text, ts}]
+  chat: [],         // старый единый чат — переносится в chats при первом открытии тренера
+  chats: [],        // [{id, title, ts, msgs:[{role:'user'|'model', text, ts}]}]
+  chatId: null,
 });
 
 function merge(def, val) {
