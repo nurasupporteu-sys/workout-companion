@@ -240,3 +240,71 @@ export function segPill(root) {
     new MutationObserver(() => move(false)).observe(seg, { subtree: true, attributes: true, attributeFilter: ['class'] });
   });
 }
+
+// ---------- Свайп влево по строке: короткий — показать «Удалить», длинный — сразу удалить ----------
+// Разметка: <div class="swipe-row"><button class="swipe-del" data-sdel>…</button><… class="sw-item">…</…></div>
+const SW_OPEN = 84;
+export function closeSwipes(except) {
+  document.querySelectorAll('.swipe-row.sw-open').forEach((r) => { if (r !== except) setSwipe(r, 0, true); });
+}
+function setSwipe(row, x, anim) {
+  const e = row.querySelector('.sw-item');
+  row.classList.toggle('sw-anim', !!anim);
+  e.style.transform = x ? `translateX(${-x}px)` : '';
+  row.style.setProperty('--sw', x + 'px');
+  row.classList.toggle('sw-open', x >= SW_OPEN - 1);
+  row.classList.toggle('sw-full', x > row.offsetWidth * 0.5);
+}
+// Нажатие на строку сразу после свайпа или при открытой кнопке только закрывает её
+export function swipeBusy(item) {
+  const row = item.closest('.swipe-row');
+  if (!row) return false;
+  if (row.classList.contains('sw-open') || item._swiped) { item._swiped = false; closeSwipes(); return true; }
+  return false;
+}
+function swipeOut(row, onDelete) {
+  const e = row.querySelector('.sw-item');
+  vibrate(18);
+  row.classList.add('sw-anim', 'sw-gone');
+  row.style.setProperty('--sw', row.offsetWidth + 'px');
+  e.style.transform = `translateX(${-row.offsetWidth}px)`;
+  row.style.height = row.offsetHeight + 'px';
+  requestAnimationFrame(() => requestAnimationFrame(() => { row.style.height = '0px'; }));
+  setTimeout(onDelete, 380);
+}
+export function bindSwipe(row, onDelete) {
+  const item = row.querySelector('.sw-item');
+  let x0 = 0, y0 = 0, base = 0, dx = 0, dir = null;
+  row.addEventListener('touchstart', (ev) => {
+    const t = ev.touches[0];
+    x0 = t.clientX; y0 = t.clientY; dir = null; dx = 0;
+    base = row.classList.contains('sw-open') ? SW_OPEN : 0;
+    closeSwipes(row);
+  }, { passive: true });
+  row.addEventListener('touchmove', (ev) => {
+    const t = ev.touches[0];
+    const mx = t.clientX - x0, my = t.clientY - y0;
+    if (!dir) {
+      if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+      dir = Math.abs(mx) > Math.abs(my) ? 'h' : 'v';
+    }
+    if (dir !== 'h') return;
+    ev.preventDefault();
+    row.classList.add('sw-drag');
+    dx = Math.max(0, base - mx);
+    const wasFull = row.classList.contains('sw-full');
+    setSwipe(row, dx, false);
+    if (!wasFull && row.classList.contains('sw-full')) vibrate(10);
+  }, { passive: false });
+  const end = () => {
+    row.classList.remove('sw-drag');
+    if (dir !== 'h') return;
+    item._swiped = true;
+    setTimeout(() => { item._swiped = false; }, 400);
+    if (dx > row.offsetWidth * 0.5) return swipeOut(row, onDelete);
+    setSwipe(row, dx > SW_OPEN * 0.55 ? SW_OPEN : 0, true);
+  };
+  row.addEventListener('touchend', end);
+  row.addEventListener('touchcancel', end);
+  row.querySelector('[data-sdel]').addEventListener('click', () => swipeOut(row, onDelete));
+}

@@ -5,12 +5,11 @@ import { state, save } from './store.js';
 import { icon } from './icons.js';
 import {
   esc, uid, todayKey, parseKey, shiftKey, prettyDate, shortDate, num, r1, fmt1, sheet, confirmSheet, toast,
-  parseDuration, parsePace, fmtDuration, fmtPace, segPill, vibrate,
+  parseDuration, fmtDuration, fmtPace, segPill, vibrate, bindSwipe, swipeBusy,
 } from './util.js';
 
 let root = null;
 let type = 'sprint';        // тип в форме записи
-let outMode = 'dist';       // кросс на улице: 'pace' — знаю темп, 'dist' — знаю дистанцию
 let filter = 'all';
 let weeksShown = 6;
 
@@ -140,15 +139,9 @@ function crossBody(place, d = defaults('cross')) {
       <label class="field"><span>Наклон, %</span><input data-v="incline" inputmode="decimal" value="${d.incline === '' ? '' : String(d.incline).replace('.', ',')}" placeholder="—"></label>
       <div class="calc-out run-out" data-out>—</div>`;
   }
-  return `<div class="seg sm" data-outmode>
-      <button class="${outMode === 'dist' ? 'on' : ''}" data-om="dist">Время + дистанция</button>
-      <button class="${outMode === 'pace' ? 'on' : ''}" data-om="pace">Время + темп</button>
-    </div>
-    <div class="grid2">
+  return `<div class="grid2">
       <label class="field big"><span>Время (мин или мм:сс)</span><input data-v="time" data-colon inputmode="decimal" placeholder="20 или 20:30"></label>
-      ${outMode === 'pace'
-        ? '<label class="field big"><span>Темп, мин/км</span><input data-v="pace" data-colon inputmode="decimal" placeholder="5:30"></label>'
-        : '<label class="field big"><span>Дистанция, км</span><input data-v="dist" inputmode="decimal" placeholder="3,5"></label>'}
+      <label class="field big"><span>Дистанция, км</span><input data-v="dist" inputmode="decimal" placeholder="3,5"></label>
     </div>
     <div class="calc-out run-out" data-out>—</div>`;
 }
@@ -180,10 +173,6 @@ function bindForm(form, done) {
       const speed = num(v('speed'));
       if (!(t > 0 && speed > 0)) return null;
       return { type, place, speed: r1(speed), timeSec: t, paceSec: 3600 / speed, distKm: (t * speed) / 3600, incline: num(v('incline')) || 0 };
-    }
-    if (outMode === 'pace') {
-      const p = parsePace(v('pace'));
-      return t > 0 && p > 0 ? { type, place, timeSec: t, paceSec: p, distKm: t / p } : null;
     }
     const d = num(v('dist'));
     return t > 0 && d > 0 ? { type, place, timeSec: t, paceSec: t / d, distKm: d } : null;
@@ -254,14 +243,6 @@ function bindForm(form, done) {
       form.querySelector('[data-placebody]').innerHTML = crossBody(b.dataset.p);
       bindBody();
     });
-    const om = form.querySelector('[data-outmode]');
-    om && om.addEventListener('click', (ev) => {
-      const b = ev.target.closest('[data-om]');
-      if (!b || b.dataset.om === outMode) return;
-      outMode = b.dataset.om;
-      form.querySelector('[data-placebody]').innerHTML = crossBody('out');
-      bindBody();
-    });
     form.querySelectorAll('[data-fv]').forEach((b) => {
       b.onclick = () => {
         feel = feel === b.dataset.fv ? null : b.dataset.fv;
@@ -270,7 +251,7 @@ function bindForm(form, done) {
     });
     form.querySelector('[data-save]').onclick = () => {
       const r = compute();
-      if (!r) return toast(TYPES[type].interval ? 'Укажите скорость, число отрезков и длину отрезка' : 'Заполните время и ' + (r === null && form.querySelector('[data-place] .on')?.dataset.p === 'tm' ? 'скорость' : outMode === 'pace' ? 'темп' : 'дистанцию'));
+      if (!r) return toast(TYPES[type].interval ? 'Укажите скорость, число отрезков и длину отрезка' : 'Заполните время и ' + (r === null && form.querySelector('[data-place] .on')?.dataset.p === 'tm' ? 'скорость' : 'дистанцию'));
       if (r.paceSec < 100 || r.paceSec > 1200) return toast('Проверьте цифры: темп выходит ' + fmtPace(r.paceSec) + ' мин/км');
       const prevBest = bestSpeed(gOf(r));
       const run = { id: uid(), date: v('date') || todayKey(), ...r, distKm: Math.round(r.distKm * 100) / 100, timeSec: Math.round(r.timeSec), feel: feel || undefined, note: v('note').trim() };
@@ -426,19 +407,38 @@ function runRow(r) {
   const dv = prev ? speedOf(r) - speedOf(prev) : 0;
   const delta = prev && Math.abs(dv) >= 0.05 ? `<em class="delta ${dv > 0 ? 'up' : 'down'}">${dv > 0 ? '↑' : '↓'} ${fmt1(Math.abs(dv))}</em>` : '';
   const status = T.interval ? (complete(r) ? '<em class="delta up">✓</em>' : `<em class="delta down">${r.done}/${r.reps}</em>`) : '';
-  return `<button class="hw-row run-row" data-run="${r.id}">
+  return `<div class="swipe-row" data-sw="${r.id}"><button class="swipe-del" data-sdel tabindex="-1" aria-label="Удалить">${icon('trash')}</button><button class="hw-row run-row sw-item" data-run="${r.id}">
     <span class="hw-name"><b>${esc(title(r))}</b><small>${prettyDate(r.date)} · ${T.interval ? `${fmt1(r.distKm)} км` : `${fmtDuration(r.timeSec)} · ${fmt1(r.distKm)} км`}${r.note ? ' · ' + esc(r.note) : ''}</small></span>
     <span class="hw-vol"><b>${kmh(speedOf(r))}</b><span class="rr-tags">${status}${delta}</span></span>
-  </button>`;
+  </button></div>`;
 }
 
 function bindWeeks() {
-  root.querySelectorAll('[data-run]').forEach((b) => b.addEventListener('click', () => showRun(b.dataset.run)));
+  root.querySelectorAll('[data-run]').forEach((b) => b.addEventListener('click', (ev) => {
+    if (swipeBusy(b)) { ev.preventDefault(); return; }
+    showRun(b.dataset.run);
+  }));
+  root.querySelectorAll('[data-weeks] .swipe-row').forEach((row) => bindSwipe(row, () => deleteRun(row.dataset.sw)));
   root.querySelectorAll('[data-more-runs]').forEach((b) => b.addEventListener('click', () => {
     weeksShown += 6;
     root.querySelector('[data-weeks]').innerHTML = weeksHtml(sorted());
     bindWeeks();
   }));
+}
+
+function deleteRun(id) {
+  const idx = state.runs.findIndex((x) => x.id === id);
+  if (idx < 0) return render();
+  const removed = state.runs[idx];
+  state.runs = state.runs.filter((x) => x.id !== id);
+  save(); render();
+  toast(`Удалено: ${title(removed)}`, 5000, {
+    action: 'Отменить',
+    onAction: () => {
+      if (state.runs.some((x) => x.id === id)) return;
+      state.runs.push(removed); save(); render();
+    },
+  });
 }
 
 function showRun(id) {
