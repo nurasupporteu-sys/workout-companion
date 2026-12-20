@@ -862,3 +862,6 @@ body.kb-open[data-tab="coach"] .tabbar { transform: translateY(calc(100% + var(-
 .composer.kb-abs { position: absolute; bottom: auto; }
 body.kb-scroll .composer { transition: none; }
 
+/* Пока открыта клавиатура: под чатом место только для поля ввода, без запаса под меню-островок */
+body.kb-open[data-tab="coach"] { padding-bottom: 0; }
+body.kb-open[data-tab="coach"] .chat { padding-bottom: calc(var(--comp-h, 60px) + 20px); }

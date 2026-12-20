@@ -39,6 +39,7 @@ let kbBound = false, kbIdle = 0;
 function placeComposer() {
   const c = document.querySelector('.composer'), vv = window.visualViewport;
   if (!c || !vv || !document.body.classList.contains('kb-open')) return;
+  document.documentElement.style.setProperty('--comp-h', c.offsetHeight + 'px');
   // Не ниже конца содержимого: иначе поле само удлиняет страницу, и её можно листать в пустоту
   const main = document.querySelector('main');
   const end = main.getBoundingClientRect().bottom + window.scrollY + parseFloat(getComputedStyle(document.body).paddingBottom || 0);
