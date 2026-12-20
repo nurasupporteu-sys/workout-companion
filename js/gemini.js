@@ -9,22 +9,65 @@ export function hasKey() {
   return !!state.settings.geminiKey;
 }
 
-async function call(path, body) {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const WAIT = [1500, 4000, 8000];
+
+// Запрос к Gemini с повторами: перегрузка (5xx), лимит в минуту (429), обрыв связи и зависание
+// — частые временные сбои, после короткой паузы запрос обычно проходит.
+async function call(path, body, retries = 3) {
   const key = state.settings.geminiKey;
   if (!key) throw new Error('Добавьте ключ Gemini API в разделе «Ещё» → «Настройки»');
-  const res = await fetch(BASE + path, {
-    method: body ? 'POST' : 'GET',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg = data?.error?.message || res.statusText;
+  for (let attempt = 0; ; attempt++) {
+    let res;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 90000);
+    try {
+      res = await fetch(BASE + path, {
+        method: body ? 'POST' : 'GET',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: ctl.signal,
+      });
+    } catch (e) {
+      clearTimeout(timer);
+      if (attempt < retries) { await sleep(WAIT[attempt]); continue; }
+      throw Object.assign(new Error(e && e.name === 'AbortError' ? 'Gemini долго не отвечает, попробуйте ещё раз' : 'Нет связи с Gemini — проверьте интернет'), { transient: true });
+    }
+    clearTimeout(timer);
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) return data;
+    const msg = data?.error?.message || res.statusText || '';
     if (res.status === 400 && /API key/i.test(msg)) throw new Error('Ключ Gemini не подходит. Проверьте его в настройках.');
-    if (res.status === 429) throw new Error('Лимит запросов Gemini исчерпан, попробуйте чуть позже.');
-    throw new Error('Gemini: ' + msg);
+    const daily = res.status === 429 && /per ?day|daily|PerDay/i.test(msg);
+    const transient = res.status >= 500 || (res.status === 429 && !daily);
+    if (transient && attempt < retries) {
+      // Gemini иногда сам говорит, сколько подождать: «retry in 12.3s»
+      const hint = +((msg.match(/retry in ([\d.]+)s/i) || [])[1] || 0) * 1000;
+      await sleep(Math.min(hint || WAIT[attempt], 20000));
+      continue;
+    }
+    let text = 'Gemini: ' + msg;
+    if (daily) text = 'Дневной лимит бесплатного Gemini исчерпан — завтра снова заработает (или выберите другую модель в настройках).';
+    else if (res.status === 429) text = 'Слишком много запросов к Gemini подряд — подождите минуту.';
+    else if (res.status === 503) text = 'Gemini сейчас перегружен — попробуйте через минуту.';
+    else if (res.status >= 500) text = `Сбой на стороне Gemini (${res.status}) — попробуйте ещё раз.`;
+    throw Object.assign(new Error(text), { status: res.status, transient });
   }
-  return data;
+}
+
+// Если выбранная модель перегружена или пропала — пробуем запасную
+const SPARE = ['gemini-flash-latest', 'gemini-2.5-flash'];
+async function withModel(fn) {
+  const m = await model();
+  try {
+    return await fn(m);
+  } catch (e) {
+    if (!(e.transient || e.status === 404)) throw e;
+    for (const alt of SPARE.filter((x) => x !== m)) {
+      try { return await fn(alt); } catch (e2) { if (!(e2.transient || e2.status === 404)) throw e2; }
+    }
+    throw e;
+  }
 }
 
 // Список моделей, которые умеют generateContent, — для выбора в настройках
@@ -85,13 +128,16 @@ export async function generateWithTools({ system, contents, tools, temperature }
     generationConfig: temperature !== undefined ? { temperature } : {},
   };
   if (system) body.systemInstruction = { parts: [{ text: system }] };
-  const data = await call(`/models/${await model()}:generateContent`, body);
-  const content = data?.candidates?.[0]?.content;
-  if (!content || !content.parts) {
-    const reason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason;
-    throw new Error('Gemini не дал ответа' + (reason ? ` (${reason})` : ''));
+  // Иногда модель возвращает пустой ответ или «сломанный» вызов инструмента — тогда спрашиваем ещё раз
+  let reason = '';
+  for (let i = 0; i < 2; i++) {
+    const data = await withModel((m) => call(`/models/${m}:generateContent`, body));
+    const content = data?.candidates?.[0]?.content;
+    if (content && content.parts && content.parts.length) return content;
+    reason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason || '';
+    if (data?.promptFeedback?.blockReason || reason === 'SAFETY') break;
   }
-  return content;
+  throw new Error('Gemini не дал ответа' + (reason ? ` (${reason})` : '') + ' — попробуйте переформулировать');
 }
 
 export async function generate({ system, contents, json = false, temperature }) {
@@ -100,7 +146,7 @@ export async function generate({ system, contents, json = false, temperature }) 
   body.generationConfig = {};
   if (json) body.generationConfig.responseMimeType = 'application/json';
   if (temperature !== undefined) body.generationConfig.temperature = temperature;
-  const data = await call(`/models/${await model()}:generateContent`, body);
+  const data = await withModel((m) => call(`/models/${m}:generateContent`, body));
   const text = textOf(data);
   if (!json) return text;
   try {

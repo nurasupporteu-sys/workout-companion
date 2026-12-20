@@ -38,9 +38,11 @@ function autoTitle(text) {
 let kbBound = false;
 function fitKeyboard() {
   if (!document.body.classList.contains('kb-open')) return;
+  const a = document.activeElement;
+  if (!a || !a.matches('.composer [data-input]')) return unlockKeyboard();
   const vv = window.visualViewport, d = document.documentElement.style;
   const c = document.querySelector('.composer');
-  d.setProperty('--vvt', (vv ? vv.offsetTop : 0) + 'px');
+  d.setProperty('--vvt', Math.max(0, vv ? vv.offsetTop : 0) + 'px');
   d.setProperty('--vvh', (vv ? vv.height : window.innerHeight) + 'px');
   if (c) d.setProperty('--comp-h', c.offsetHeight + 'px');
 }
@@ -254,38 +256,7 @@ function contextText() {
   ].join('\n');
 }
 
-export function render(el, switched) {
-  if (el && el.nodeType === 1) root = el; else if (el === true) switched = true;
-  const chat = cur();
-  const msgs = chat.msgs;
-  const typing = busy === chat.id;
-  const others = state.chats.length - 1;
-  root.innerHTML = `
-    <header class="top coach-top island-hdr">
-      <button class="coach-ava${G.hasKey() ? ' live' : ''}" data-chats aria-label="Все чаты"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>${others > 0 ? `<em class="chats-n">${state.chats.length}</em>` : ''}</button>
-      <div class="coach-title" data-chats role="button" tabindex="0">${msgs.length ? `<h1 class="chat-name" data-notr>${esc(chat.title)}</h1>` : '<h1>Тренер</h1>'}<small>${!G.hasKey() ? 'нужен ключ Gemini' : typing ? 'печатает…' : busy ? 'отвечает в другом чате…' : msgs.length ? 'Тренер · Gemini' : 'Gemini · на связи'}</small></div>
-      <button class="icon-btn sm" data-new aria-label="Новый чат">${icon('compose')}</button>
-      ${msgs.length ? `<button class="icon-btn sm" data-menu aria-label="Меню чата">${icon('more')}</button>` : ''}
-    </header>
-    ${!G.hasKey() ? `<section class="card"><p>Чтобы задавать вопросы, добавьте бесплатный ключ Gemini API: <b>Ещё → Настройки</b>. Там же инструкция, где его взять.</p></section>` : ''}
-    <div class="chat${switched ? ' chat-in' : ''}" data-chat>
-      ${msgs.length ? '' : `<div class="chat-empty">
-        <p class="muted">Спросите про технику, программу или питание. Например:</p>
-        ${['Как правильно делать румынскую тягу?', 'Чем добрать 150 г белка за день?', 'Почему не растёт жим лёжа?'].map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}
-      </div>`}
-      ${msgs.map((m) => `<div class="msg ${m.role}">${mediaHtml(m)}${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : md(m.text)}${actionsHtml(m, msgs)}</div>`).join('')}
-      ${typing ? '<div class="msg model typing"><span></span><span></span><span></span></div>' : ''}
-    </div>
-    <div class="composer">
-      <div class="attach-row" data-attach-row></div>
-      <button class="attach" data-attach aria-label="Прикрепить фото, видео или PDF">+</button>
-      <textarea data-input rows="1" placeholder="Вопрос тренеру…"></textarea>
-      <button class="send" data-send aria-label="Отправить" ${busy ? 'disabled' : ''}>${icon('up')}</button>
-    </div>`;
-  root.querySelectorAll('[data-chats]').forEach((b) => b.addEventListener('click', openList));
-  root.querySelector('[data-new]').addEventListener('click', startNew);
-  const mn = root.querySelector('[data-menu]');
-  mn && mn.addEventListener('click', chatMenu);
+function wireComposer() {
   const input = root.querySelector('[data-input]');
   const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; };
   input.addEventListener('input', grow);
@@ -300,6 +271,51 @@ export function render(el, switched) {
   root.querySelectorAll('[data-send],[data-attach]').forEach((b) => b.addEventListener('pointerdown', (e) => { if (document.activeElement === input) e.preventDefault(); }));
   root.querySelector('[data-send]').addEventListener('click', () => send(input.value));
   root.querySelector('[data-attach]').addEventListener('click', attach);
+}
+
+export function render(el, switched) {
+  if (el && el.nodeType === 1) root = el; else if (el === true) switched = true;
+  const chat = cur();
+  const msgs = chat.msgs;
+  const typing = busy === chat.id;
+  const others = state.chats.length - 1;
+  const html = `
+    <header class="top coach-top island-hdr">
+      <button class="coach-ava${G.hasKey() ? ' live' : ''}" data-chats aria-label="Все чаты"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>${others > 0 ? `<em class="chats-n">${state.chats.length}</em>` : ''}</button>
+      <div class="coach-title" data-chats role="button" tabindex="0">${msgs.length ? `<h1 class="chat-name" data-notr>${esc(chat.title)}</h1>` : '<h1>Тренер</h1>'}<small>${!G.hasKey() ? 'нужен ключ Gemini' : typing ? 'печатает…' : busy ? 'отвечает в другом чате…' : msgs.length ? 'Тренер · Gemini' : 'Gemini · на связи'}</small></div>
+      <button class="icon-btn sm" data-new aria-label="Новый чат">${icon('compose')}</button>
+      ${msgs.length ? `<button class="icon-btn sm" data-menu aria-label="Меню чата">${icon('more')}</button>` : ''}
+    </header>
+    ${!G.hasKey() ? `<section class="card"><p>Чтобы задавать вопросы, добавьте бесплатный ключ Gemini API: <b>Ещё → Настройки</b>. Там же инструкция, где его взять.</p></section>` : ''}
+    <div class="chat${switched ? ' chat-in' : ''}" data-chat>
+      ${msgs.length ? '' : `<div class="chat-empty">
+        <p class="muted">Спросите про технику, программу или питание. Например:</p>
+        ${['Как правильно делать румынскую тягу?', 'Чем добрать 150 г белка за день?', 'Почему не растёт жим лёжа?'].map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}
+      </div>`}
+      ${msgs.map((m) => `<div class="msg ${m.role}">${mediaHtml(m)}${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : md(m.text)}${actionsHtml(m, msgs)}</div>`).join('')}
+      ${typing ? '<div class="msg model typing"><span></span><span></span><span></span></div>' : ''}
+    </div>`;
+  const composerHtml = `
+    <div class="composer">
+      <div class="attach-row" data-attach-row></div>
+      <button class="attach" data-attach aria-label="Прикрепить фото, видео или PDF">+</button>
+      <textarea data-input rows="1" placeholder="Вопрос тренеру…"></textarea>
+      <button class="send" data-send aria-label="Отправить" ${busy ? 'disabled' : ''}>${icon('up')}</button>
+    </div>`;
+  // Поле ввода не пересоздаём: иначе при отправке пропадает фокус и клавиатура закрывается посреди перерисовки
+  const keep = root.querySelector(':scope > .composer');
+  if (keep) {
+    [...root.children].forEach((ch) => { if (ch !== keep) ch.remove(); });
+    keep.insertAdjacentHTML('beforebegin', html);
+    keep.querySelector('[data-send]').disabled = !!busy;
+  } else {
+    root.innerHTML = html + composerHtml;
+    wireComposer();
+  }
+  root.querySelectorAll('[data-chats]').forEach((b) => b.addEventListener('click', openList));
+  root.querySelector('[data-new]').addEventListener('click', startNew);
+  const mn = root.querySelector('[data-menu]');
+  mn && mn.addEventListener('click', chatMenu);
   drawPending();
   root.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => view(b.dataset.view)));
   root.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => send(b.dataset.q)));
@@ -382,7 +398,9 @@ async function ask(history, contextText) {
     const parts = [];
     if (mediaParts.has(m.ts)) parts.push(...mediaParts.get(m.ts));
     else if (m.media && m.media.length) parts.push({ text: `[Ранее были вложения: ${m.media.map((a) => a.label).join(', ')} — сейчас они недоступны]` });
-    parts.push({ text: m.text });
+    // пустой текст Gemini не принимает (сообщение из одних вложений)
+    if (m.text && m.text.trim()) parts.push({ text: m.text });
+    if (!parts.length) parts.push({ text: m.role === 'user' ? '(вложение)' : '…' });
     return { role: m.role, parts };
   });
   const actions = [];
@@ -427,6 +445,8 @@ async function send(text) {
   if (!chat.named && chat.msgs.filter((m) => m.role === 'user').length === 1) chat.title = autoTitle(text || (files[0] && files[0].label));
   chat.ts = ts;
   pending = [];
+  const inp = root.querySelector('[data-input]');
+  if (inp) { inp.value = ''; inp.style.height = 'auto'; }
   busy = chat.id; save(); render();
   // Сохраняем оригиналы сразу, чтобы их можно было пересмотреть
   const msg = chat.msgs[chat.msgs.length - 1];
