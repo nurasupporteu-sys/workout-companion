@@ -3,7 +3,7 @@ import { state, save } from './store.js';
 import { icon } from './icons.js';
 import { trName } from './i18n.js';
 import { BASE_EXERCISES, MUSCLE_GROUPS } from './exercises.js';
-import { $, esc, uid, todayKey, parseKey, shiftKey, prettyDate, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast, vibrate, fmtDuration, segPill } from './util.js';
+import { $, esc, uid, todayKey, parseKey, shiftKey, prettyDate, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast, vibrate, fmtDuration, segPill, bindSwipe, swipeBusy } from './util.js';
 import * as Timer from './timer.js';
 import { enableReorder, moveItem, normalizeSS } from './reorder.js';
 
@@ -170,8 +170,25 @@ function redrawHistory() {
   const body = root.querySelector('[data-weeks]');
   if (body) { body.innerHTML = weeksHtml(); bindWeeks(); }
 }
+// Удаление свайпом — с кнопкой «Отменить» в уведомлении
+function deleteWorkout(id) {
+  const w = state.workouts.find((x) => x.id === id);
+  if (!w) return render();
+  state.workouts = state.workouts.filter((x) => x.id !== id);
+  openW.delete(id);
+  save(); render();
+  toast(`Удалено: ${w.name}`, 5000, {
+    action: 'Отменить',
+    onAction: () => {
+      if (state.workouts.some((x) => x.id === id)) return;
+      state.workouts.push(w); save(); render();
+    },
+  });
+}
 function bindWeeks() {
-  root.querySelectorAll('[data-wt]').forEach((b) => b.addEventListener('click', () => {
+  root.querySelectorAll('[data-weeks] .swipe-row').forEach((row) => bindSwipe(row, () => deleteWorkout(row.dataset.sw)));
+  root.querySelectorAll('[data-wt]').forEach((b) => b.addEventListener('click', (ev) => {
+    if (swipeBusy(b.closest('.sw-item'))) { ev.preventDefault(); return; }
     const card = b.closest('.hw');
     const open = !card.classList.contains('open');
     card.classList.toggle('open', open);
@@ -291,7 +308,7 @@ function workoutRow(w) {
   }
   const sets = w.exercises.reduce((a, e) => a + e.sets.length, 0);
   const open = openW.has(w.id);
-  return `<div class="hw ${open ? 'open' : ''}" data-id="${w.id}">
+  return `<div class="swipe-row" data-sw="${w.id}"><button class="swipe-del" data-sdel tabindex="-1" aria-label="Удалить">${icon('trash')}</button><div class="hw sw-item ${open ? 'open' : ''}" data-id="${w.id}">
     <button class="hw-row" data-wt>
       <span class="hw-name"><b>${esc(w.name)}</b><small>${prettyDate(todayKey(new Date(w.start)))} · ${fmtDuration((w.end - w.start) / 1000)} · ${sets} ${plural(sets, 'подход', 'подхода', 'подходов')}</small></span>
       <span class="hw-vol"><b>${tons(vol)}</b>${delta}</span>
@@ -301,7 +318,7 @@ function workoutRow(w) {
       ${w.exercises.map((e) => `<div class="hist-ex"><b>${esc(exById(e.exId).name)}</b><span>${e.sets.map(setStr).join(', ')}</span></div>`).join('')}
       <button class="btn ghost sm hw-more" data-w="${w.id}">Подробнее</button>
     </div></div>
-  </div>`;
+  </div></div>`;
 }
 
 // ---------- Вкладка «Прогресс» ----------

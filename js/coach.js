@@ -32,6 +32,27 @@ function autoTitle(text) {
   if (!t) return 'Новый чат';
   return t.length > 38 ? t.slice(0, 36).replace(/\s\S*$/, '') + '…' : t;
 }
+// После первого ответа тренер сам придумывает короткое название чата (в фоне, не мешая переписке)
+async function nameChat(chat) {
+  chat.aiTitle = true;
+  const first = chat.msgs.find((m) => m.role === 'user'), reply = chat.msgs.find((m) => m.role === 'model');
+  if (!first || !reply) return;
+  try {
+    const t = await G.generate({
+      system: 'Придумай название для чата: 2–4 слова, суть разговора, на языке пользователя. Без кавычек, точки и эмодзи. Ответь только названием.',
+      contents: [{ role: 'user', parts: [{ text: `Пользователь: ${(first.text || '[фото/файл]').slice(0, 600)}\n\nТренер: ${(reply.text || '').slice(0, 600)}` }] }],
+      temperature: 0.3,
+    });
+    const title = (t || '').split('\n')[0].replace(/^["«'\s]+|["»'.\s]+$/g, '').trim();
+    if (!title || title.length > 40 || chat.named) return;
+    chat.title = title.charAt(0).toUpperCase() + title.slice(1);
+    save();
+    if (root && root.isConnected && cur() === chat) {
+      const h = root.querySelector('.chat-name');
+      if (h) h.textContent = chat.title;
+    }
+  } catch { /* остаётся название по первому сообщению */ }
+}
 // Пустые чаты, из которых ушли, не копятся в списке
 function dropEmpty(keepId) {
   const before = state.chats.length;
@@ -229,6 +250,11 @@ export function render(el, switched) {
   const input = root.querySelector('[data-input]');
   const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; };
   input.addEventListener('input', grow);
+  // Пока печатаешь: над клавиатурой только поле ввода, меню-островок плавно уезжает вниз
+  input.addEventListener('focus', () => document.body.classList.add('kb-open'));
+  input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) document.body.classList.remove('kb-open'); }, 60));
+  // Нажатие «Отправить» и скрепки не убирает клавиатуру
+  root.querySelectorAll('[data-send],[data-attach]').forEach((b) => b.addEventListener('pointerdown', (e) => { if (document.activeElement === input) e.preventDefault(); }));
   root.querySelector('[data-send]').addEventListener('click', () => send(input.value));
   root.querySelector('[data-attach]').addEventListener('click', attach);
   drawPending();
@@ -385,6 +411,7 @@ async function send(text) {
     return;
   }
   busy = null; save();
+  if (!chat.named && !chat.aiTitle) nameChat(chat);
   if (cur() !== chat) toast(`Тренер ответил в чате «${chat.title}»`, 3000);
   if (root.isConnected) render();
 }

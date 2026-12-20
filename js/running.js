@@ -300,15 +300,28 @@ function progressHtml(runs) {
       : `${fmtDuration(s.last.timeSec)} · ${fmt1(s.last.distKm)} км · ${placeOf(s.last) === 'tm' ? 'дорожка' : 'улица'}`;
     const delta = s.rs.length > 1 && Math.abs(s.delta) >= 0.05
       ? `<em class="delta ${s.delta > 0 ? 'up' : 'down'}">${s.delta > 0 ? '+' : '−'}${fmt1(Math.abs(s.delta))} км/ч с ${shortDate(s.first.date)}</em>` : '';
-    return `<button class="run-prog" data-prog="${g}">
+    return `<button class="run-prog lg" data-prog="${g}" style="--tint: ${g === 'cross' ? 'var(--tint-cross)' : 'var(--tint-int)'}">
       <span class="rp-head"><b>${gName(g)}</b>${delta}</span>
-      <span class="rp-main"><b>${kmh(s.cur)}</b><small>${fmtPace(3600 / s.cur)}/км</small></span>
+      <span class="rp-main"><b>${kmh(s.cur)}</b><small>${fmtPace(3600 / s.cur)}/км</small>${miniSteps(s.rs)}</span>
       <span class="rp-sub">${sub}</span>
-      <span class="rp-foot">${s.ready ? `<span class="rp-tip">${icon('up')} Пора прибавить: попробуйте ${kmh(s.cur + 0.1)}</span>` : T.interval ? `<span class="muted">${s.atCur} ${plural(s.atCur, 'тренировка', 'тренировки', 'тренировок')} на этой скорости</span>` : ''}
+      <span class="rp-foot">${s.ready ? `<span class="rp-tip">${icon('up')} Пора прибавить → ${kmh(s.cur + 0.1)}</span>` : T.interval ? `<span class="muted">${s.atCur} ${plural(s.atCur, 'тренировка', 'тренировки', 'тренировок')} на этой скорости</span>` : ''}
         ${s.best ? `<span class="rp-rec">${icon('trophy')} ${kmh(s.best)}</span>` : ''}</span>
     </button>`;
   }).join('');
   return cards ? `<h2 class="hist-title">Прогресс</h2><div class="run-progs">${cards}</div>` : '';
+}
+
+// Маленькие ступеньки скорости на карточке
+function miniSteps(rs) {
+  const pts = rs.slice(-12);
+  if (pts.length < 2) return '';
+  const vals = pts.map(speedOf), W = 84, H = 30;
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi - lo < 0.4) { const m = (hi + lo) / 2; lo = m - 0.2; hi = m + 0.2; }
+  const x = (i) => 2 + (i / (pts.length - 1)) * (W - 4), y = (v) => 3 + (1 - (v - lo) / (hi - lo)) * (H - 6);
+  let d = `M${r1(x(0))},${r1(y(vals[0]))}`;
+  for (let i = 1; i < pts.length; i++) d += ` H${r1(x(i))} V${r1(y(vals[i]))}`;
+  return `<svg class="rp-spark" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path class="a" d="${d} V${H} H${r1(x(0))} Z"/><path d="${d}"/><circle cx="${r1(x(pts.length - 1))}" cy="${r1(y(vals[vals.length - 1]))}" r="2.6"/></svg>`;
 }
 
 function showProgress(g) {
