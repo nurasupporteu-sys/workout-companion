@@ -127,7 +127,7 @@ const D = {
   'самочувствие…': 'how you felt…', 'Меньше': 'Less', 'Больше': 'More', 'отрезок': 'interval', 'всего': 'total', 'Темп': 'Pace',
   'Укажите скорость, число отрезков и длину отрезка': 'Enter speed, number of intervals and interval length',
   'Заполните время и': 'Enter time and', 'скорость': 'speed', 'Тренировка сохранена': 'Workout saved', '🏆 Рекорд скорости:': '🏆 Speed record:',
-  'Прогресс': 'Progress', 'отдых': 'rest', 'из': 'of', 'на этой скорости': 'at this speed', 'Пора прибавить: попробуйте': 'Time to speed up: try', 'Пора прибавить →': 'Speed up →',
+  'Прогресс': 'Progress', 'отдых': 'rest', 'из': 'of', 'на этой скорости': 'at this speed', 'Пора прибавить: попробуйте': 'Time to speed up: try',
   'сейчас': 'now', 'рекорд (все отрезки)': 'record (all intervals)', 'рекорд': 'record',
   'Скорость на каждой тренировке.': 'Speed in each workout.', 'Пустая точка — выполнены не все отрезки.': 'Hollow dot — not all intervals completed.',
   'Последние тренировки': 'Recent workouts', 'Здесь появятся пробежки.': 'Your runs will appear here.', 'Скорость': 'Speed', 'Отрезки': 'Intervals',

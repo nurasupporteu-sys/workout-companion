@@ -858,54 +858,6 @@ body.scrolled .island-hdr::before { inset: 0; border-radius: 34px; opacity: 1; }
 .tabbar { transition: transform .5s cubic-bezier(.32, .72, 0, 1), opacity .35s ease; }
 .composer { transition: transform .5s cubic-bezier(.32, .72, 0, 1); }
 body.kb-open[data-tab="coach"] .tabbar { transform: translateY(calc(100% + var(--safe-b) + 30px)); opacity: 0; pointer-events: none; }
-body.kb-open[data-tab="coach"] .composer { transform: translateY(calc(var(--tabbar) + var(--safe-b) * .4 + 10px)); }
+body.kb-open[data-tab="coach"] .composer { transform: translateY(var(--kb-dy, calc(var(--tabbar) + var(--safe-b) * .4 + 10px))); }
+body.kb-scroll .composer { transition: none; }
 
-/* ---------- Бег в стиле Liquid Glass ---------- */
-:root { --tint-cross: #2fd3c4; --tint-int: #ff9f2e; }
-.lg-rim, .lg { position: relative; isolation: isolate; }
-/* Блик по краю стекла: светлый сверху-слева и снизу-справа, прозрачный по бокам */
-.lg::before, .view[data-view=run] .card::before, .run-form .st-btn::before, .run-top .add-btn::before {
-  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: 2;
-  background: linear-gradient(140deg, rgba(255, 255, 255, .7), rgba(255, 255, 255, .08) 32%, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, .22) 85%, rgba(255, 255, 255, .45));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude;
-}
-.view[data-view=run] .card { position: relative; border-color: transparent; border-radius: 30px; }
-
-.run-top .add-btn { position: relative; width: 44px; height: 44px; font-size: 26px; font-weight: 400;
-  background: radial-gradient(120% 120% at 30% 15%, var(--accent2), var(--accent) 60%);
-  box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 45%, transparent), inset 0 1px 1px rgba(255, 255, 255, .6), inset 0 -2px 6px rgba(0, 0, 0, .15); }
-.run-top .add-btn:active { transform: scale(.9); }
-
-.run-progs { gap: 12px; }
-.run-prog { overflow: hidden; border: 0; border-radius: 30px; padding: 16px 18px 14px;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--tint) 16%, var(--glass)), var(--glass) 55%);
-  box-shadow: var(--glass-shadow), inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 -10px 30px color-mix(in srgb, var(--tint) 8%, transparent);
-  transition: transform .35s cubic-bezier(.3, 1.4, .5, 1); }
-.run-prog:active { transform: scale(.97); }
-/* Цветное свечение под стеклом */
-.run-prog::after { content: ''; position: absolute; z-index: -1; width: 220px; height: 220px; right: -70px; top: -110px; border-radius: 50%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--tint) 55%, transparent), transparent 68%); opacity: .55; filter: blur(6px); }
-.run-prog .rp-head b { color: var(--tint); letter-spacing: .01em; }
-.rp-main { position: relative; }
-.rp-main b { font-size: 34px; }
-.rp-spark { margin-left: auto; width: 84px; height: 30px; flex: none; align-self: center; overflow: visible; }
-.rp-spark path { fill: none; stroke: var(--tint); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
-.rp-spark path.a { stroke: none; fill: color-mix(in srgb, var(--tint) 18%, transparent); }
-.rp-spark circle { fill: var(--tint); stroke: var(--bg0); stroke-width: 1.5; filter: drop-shadow(0 0 4px var(--tint)); }
-.rp-tip { background: color-mix(in srgb, var(--ok) 16%, transparent); padding: 5px 10px; border-radius: 999px; }
-.rp-rec { background: rgba(255, 179, 64, .14); padding: 5px 10px; border-radius: 999px; }
-
-.view[data-view=run] .seg.chips { box-shadow: var(--glass-shadow), inset 0 1px 0 rgba(255, 255, 255, .25); }
-.view[data-view=run] .run-row .hw-vol b { font-variant-numeric: tabular-nums; }
-
-/* Форма записи: стеклянные кнопки и поля */
-.run-form .st-btn { position: relative; background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, .14), inset 0 1px 0 rgba(255, 255, 255, .3); font-weight: 400; }
-.run-form .st-row input { border-radius: 20px; background: var(--fill); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .12); }
-.run-form .run-out { border-radius: 22px; background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 14%, var(--fill)), var(--fill));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14); }
-.run-form .run-out b { color: var(--accent); }
-.run-form .feel .chip { background: var(--glass); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), 0 2px 8px rgba(0, 0, 0, .08); }
-.run-form .feel .chip.on { background: radial-gradient(120% 140% at 30% 10%, var(--accent2), var(--accent)); box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 40%, transparent), inset 0 1px 0 rgba(255, 255, 255, .45); }
-.rp-tip, .rp-rec { white-space: nowrap; }

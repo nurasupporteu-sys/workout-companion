@@ -32,6 +32,33 @@ function autoTitle(text) {
   if (!t) return 'Новый чат';
   return t.length > 38 ? t.slice(0, 36).replace(/\s\S*$/, '') + '…' : t;
 }
+// Клавиатура iOS: поле ввода держится прямо над ней, даже когда листаешь чат вверх.
+// Фиксированные элементы iOS привязывает к «большому» экрану, а видимая часть при прокрутке
+// с открытой клавиатурой уезжает — поэтому двигаем поле вслед за visualViewport.
+let kbBound = false, kbIdle = 0;
+function placeComposer() {
+  if (!document.body.classList.contains('kb-open')) return;
+  const c = document.querySelector('.composer'), vv = window.visualViewport;
+  if (!c || !vv) return;
+  const restBottom = window.innerHeight - parseFloat(getComputedStyle(c).bottom);  // низ поля без сдвига
+  const dy = vv.offsetTop + vv.height - 8 - restBottom;
+  document.documentElement.style.setProperty('--kb-dy', `${Math.round(dy)}px`);
+}
+function trackKeyboard() {
+  placeComposer();
+  if (kbBound || !window.visualViewport) return;
+  kbBound = true;
+  visualViewport.addEventListener('resize', placeComposer);
+  visualViewport.addEventListener('scroll', () => {
+    if (!document.body.classList.contains('kb-open')) return;
+    // во время прокрутки — без анимации, чтобы поле не отставало от пальца
+    document.body.classList.add('kb-scroll');
+    clearTimeout(kbIdle);
+    kbIdle = setTimeout(() => document.body.classList.remove('kb-scroll'), 180);
+    placeComposer();
+  });
+}
+
 // После первого ответа тренер сам придумывает короткое название чата (в фоне, не мешая переписке)
 async function nameChat(chat) {
   chat.aiTitle = true;
@@ -251,8 +278,12 @@ export function render(el, switched) {
   const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; };
   input.addEventListener('input', grow);
   // Пока печатаешь: над клавиатурой только поле ввода, меню-островок плавно уезжает вниз
-  input.addEventListener('focus', () => document.body.classList.add('kb-open'));
-  input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) document.body.classList.remove('kb-open'); }, 60));
+  input.addEventListener('focus', () => { document.body.classList.add('kb-open'); trackKeyboard(); });
+  input.addEventListener('blur', () => setTimeout(() => {
+    if (document.activeElement === input) return;
+    document.body.classList.remove('kb-open', 'kb-scroll');
+    document.documentElement.style.removeProperty('--kb-dy');
+  }, 60));
   // Нажатие «Отправить» и скрепки не убирает клавиатуру
   root.querySelectorAll('[data-send],[data-attach]').forEach((b) => b.addEventListener('pointerdown', (e) => { if (document.activeElement === input) e.preventDefault(); }));
   root.querySelector('[data-send]').addEventListener('click', () => send(input.value));
