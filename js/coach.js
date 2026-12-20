@@ -54,6 +54,13 @@ function lockKeyboard() {
   fitKeyboard();
   // окно чата открывается на том же месте, где был экран
   root.scrollTop = y;
+  // островок в шапке: у самого верха чата — часть интерфейса, ниже — стеклянный островок
+  const mark = () => body.classList.toggle('scrolled', root.scrollTop > 4);
+  mark();
+  if (!root._kbScroll) {
+    root._kbScroll = true;
+    root.addEventListener('scroll', () => { if (body.classList.contains('kb-open')) mark(); }, { passive: true });
+  }
   if (!kbBound && window.visualViewport) {
     kbBound = true;
     visualViewport.addEventListener('resize', fitKeyboard);
