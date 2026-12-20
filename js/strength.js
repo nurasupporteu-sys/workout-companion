@@ -5,7 +5,6 @@ import { trName } from './i18n.js';
 import { BASE_EXERCISES, MUSCLE_GROUPS } from './exercises.js';
 import { $, esc, uid, todayKey, parseKey, shiftKey, prettyDate, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast, vibrate, fmtDuration, segPill } from './util.js';
 import * as Timer from './timer.js';
-import { loadProgram, programLoaded } from './program.js';
 import { enableReorder, moveItem, normalizeSS } from './reorder.js';
 
 let root = null;
@@ -149,7 +148,6 @@ function bindHome() {
     return;
   }
   on('[data-newtpl]', () => editTemplate());
-  on('[data-loadprog]', () => { loadProgram(); toast('Программа загружена: 4 дня'); render(); });
   on('[data-empty]', () => startWorkout(null));
   on('[data-start]', (b) => startWorkout(b.dataset.start));
   on('[data-edit]', (b) => editTemplate(b.dataset.edit));
@@ -194,7 +192,6 @@ function listHtml() {
             <span class="muted small">${t.exercises.length} упр. · ${t.note ? esc(t.note.split('.')[0]) : t.exercises.map((e) => esc(exById(e.exId).name)).slice(0, 3).join(', ') + (t.exercises.length > 3 ? '…' : '')}</span></div>
           <button class="btn primary sm" data-start="${t.id}">Начать</button>
         </div>`).join('') : '<p class="muted">Шаблонов пока нет. Создайте день программы — упражнения, подходы, повторы и отдых.</p>'}
-      ${programLoaded() ? '' : '<button class="btn primary block" data-loadprog>Загрузить мою программу</button>'}
       <div class="row">
         <button class="btn ghost" data-newtpl>+ Шаблон</button>
         <button class="btn ghost" data-empty>Пустая тренировка</button>

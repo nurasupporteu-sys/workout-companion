@@ -355,7 +355,7 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi }) {
     const a = sheet(`
       <h2>${esc(f.name)}</h2>
       ${amountBlock(f, on ? on.g : defG(f, g))}
-      <button class="btn primary block" data-ok>${on ? 'Сохранить' : 'Отметить'}</button>
+      <button class="btn primary block" data-ok>${on ? 'Сохранить' : 'Добавить'}</button>
       ${on ? '<button class="btn danger-text block" data-unmark>Убрать отметку</button>' : ''}`);
     wireAmount(a.el, f);
     a.el.querySelector('[data-ok]').addEventListener('click', () => {
