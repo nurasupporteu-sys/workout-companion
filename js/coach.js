@@ -32,31 +32,51 @@ function autoTitle(text) {
   if (!t) return 'Новый чат';
   return t.length > 38 ? t.slice(0, 36).replace(/\s\S*$/, '') + '…' : t;
 }
-// Клавиатура iOS: поле ввода держится прямо над ней, даже когда листаешь чат вверх.
-// Фиксированные элементы iOS привязывает к «большому» экрану, а видимая часть при прокрутке
-// с открытой клавиатурой уезжает — поэтому двигаем поле вслед за visualViewport.
+// Клавиатура iOS: поле ввода держится прямо над ней, как бы ни листал чат (вверх или вниз).
+// iOS двигает «большой» экран, к которому привязаны fixed-элементы, непредсказуемо, поэтому
+// с открытой клавиатурой поле ставится в координатах страницы: верх видимой области + её высота.
 let kbBound = false, kbIdle = 0;
 function placeComposer() {
-  if (!document.body.classList.contains('kb-open')) return;
   const c = document.querySelector('.composer'), vv = window.visualViewport;
-  if (!c || !vv) return;
-  const restBottom = window.innerHeight - parseFloat(getComputedStyle(c).bottom);  // низ поля без сдвига
-  const dy = vv.offsetTop + vv.height - 8 - restBottom;
-  document.documentElement.style.setProperty('--kb-dy', `${Math.round(dy)}px`);
+  if (!c || !vv || !document.body.classList.contains('kb-open')) return;
+  const top = Math.round(vv.pageTop + vv.height - c.offsetHeight - 8);
+  const first = !c.classList.contains('kb-abs');
+  const before = first ? c.getBoundingClientRect().top : 0;
+  c.classList.add('kb-abs');
+  c.style.top = top + 'px';
+  if (first) {
+    // плавно переезжаем со старого места на новое
+    const after = c.getBoundingClientRect().top;
+    c.style.transition = 'none';
+    c.style.transform = `translateY(${before - after}px)`;
+    c.offsetHeight;
+    c.style.transition = '';
+    c.style.transform = '';
+  }
+}
+function releaseComposer() {
+  const c = document.querySelector('.composer');
+  if (!c) return;
+  c.classList.remove('kb-abs');
+  c.style.top = '';
 }
 function trackKeyboard() {
   placeComposer();
   if (kbBound || !window.visualViewport) return;
   kbBound = true;
-  visualViewport.addEventListener('resize', placeComposer);
-  visualViewport.addEventListener('scroll', () => {
+  const onMove = (scrolling) => {
     if (!document.body.classList.contains('kb-open')) return;
-    // во время прокрутки — без анимации, чтобы поле не отставало от пальца
-    document.body.classList.add('kb-scroll');
-    clearTimeout(kbIdle);
-    kbIdle = setTimeout(() => document.body.classList.remove('kb-scroll'), 180);
+    if (scrolling) {
+      // во время прокрутки — без анимации, чтобы поле не отставало от пальца
+      document.body.classList.add('kb-scroll');
+      clearTimeout(kbIdle);
+      kbIdle = setTimeout(() => document.body.classList.remove('kb-scroll'), 180);
+    }
     placeComposer();
-  });
+  };
+  visualViewport.addEventListener('resize', () => onMove(false));
+  visualViewport.addEventListener('scroll', () => onMove(true));
+  window.addEventListener('scroll', () => onMove(true), { passive: true });
 }
 
 // После первого ответа тренер сам придумывает короткое название чата (в фоне, не мешая переписке)
@@ -282,7 +302,7 @@ export function render(el, switched) {
   input.addEventListener('blur', () => setTimeout(() => {
     if (document.activeElement === input) return;
     document.body.classList.remove('kb-open', 'kb-scroll');
-    document.documentElement.style.removeProperty('--kb-dy');
+    releaseComposer();
   }, 60));
   // Нажатие «Отправить» и скрепки не убирает клавиатуру
   root.querySelectorAll('[data-send],[data-attach]').forEach((b) => b.addEventListener('pointerdown', (e) => { if (document.activeElement === input) e.preventDefault(); }));

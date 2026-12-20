@@ -858,6 +858,7 @@ body.scrolled .island-hdr::before { inset: 0; border-radius: 34px; opacity: 1; }
 .tabbar { transition: transform .5s cubic-bezier(.32, .72, 0, 1), opacity .35s ease; }
 .composer { transition: transform .5s cubic-bezier(.32, .72, 0, 1); }
 body.kb-open[data-tab="coach"] .tabbar { transform: translateY(calc(100% + var(--safe-b) + 30px)); opacity: 0; pointer-events: none; }
-body.kb-open[data-tab="coach"] .composer { transform: translateY(var(--kb-dy, calc(var(--tabbar) + var(--safe-b) * .4 + 10px))); }
+/* с открытой клавиатурой поле стоит в координатах страницы (top задаёт coach.js) */
+.composer.kb-abs { position: absolute; bottom: auto; }
 body.kb-scroll .composer { transition: none; }
 
