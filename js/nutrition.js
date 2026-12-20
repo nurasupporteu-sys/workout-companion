@@ -340,7 +340,14 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi }) {
       tmp.innerHTML = qaRow(f, num(el.querySelector('[data-lastg]').dataset.lastg));
       const n = tmp.firstElementChild;
       el.replaceWith(n);
-      if (pop) { const b = n.querySelector('.qa-btn'); b.classList.add('pop'); if (sel.has(id)) n.classList.add('flash'); }
+      if (pop) n.querySelector('.qa-btn').classList.add('pop');
+      // подсветка плавно включается/выключается и дальше просто горит
+      const was = el.classList.contains('sel');
+      if (was !== n.classList.contains('sel')) {
+        const b = n.querySelector('.qa-btn');
+        n.classList.toggle('sel', was); b.classList.toggle('ok', was); void n.offsetWidth;
+        n.classList.toggle('sel', !was); b.classList.toggle('ok', !was);
+      }
     });
     updBar();
   };
