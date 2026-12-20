@@ -271,6 +271,17 @@ function wireComposer() {
   root.querySelectorAll('[data-send],[data-attach]').forEach((b) => b.addEventListener('pointerdown', (e) => { if (document.activeElement === input) e.preventDefault(); }));
   root.querySelector('[data-send]').addEventListener('click', () => send(input.value));
   root.querySelector('[data-attach]').addEventListener('click', attach);
+  // Нажатие на пустое место в чате (не на кнопку, ссылку или поле) убирает клавиатуру
+  if (!root._tapToClose) {
+    root._tapToClose = true;
+    root.addEventListener('click', (e) => {
+      if (!document.body.classList.contains('kb-open')) return;
+      if (e.target.closest('.composer, button, a, input, textarea, select, [role=button], .msg-media')) return;
+      const inp = root.querySelector('[data-input]');
+      inp && inp.blur();
+      unlockKeyboard();
+    });
+  }
 }
 
 export function render(el, switched) {
