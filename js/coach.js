@@ -38,17 +38,67 @@ function autoTitle(text) {
 // (высотой с видимую область), а поле стоит неподвижно прямо над клавиатурой.
 let kbBound = false;
 let lockedAt = 0;   // когда открылась клавиатура
-// Клавиатура появляется ~0,45 с, а точный её размер iOS сообщает только в конце.
-// Поэтому поле и переписку поднимаем сразу при касании — на запомненную с прошлого раза высоту
-// клавиатуры, той же кривой, что у iOS. Когда придёт точный размер, поправка тоже плавная.
+// Поле и переписку поднимаем в тот же миг, когда стартует клавиатура, на запомненную с прошлого раза
+// её высоту и с той же скоростью: кривые сняты покадрово с записи экрана iPhone (≈0,26 с).
 const KB_KEY = 'wc-kb-h';
+const KB_IN = '.26s cubic-bezier(.3, .7, .5, 1)', KB_OUT = '.26s cubic-bezier(.1, .1, .4, 1)';
 let baseH = 0, compB0 = 0;
 const kbGuess = () => +localStorage.getItem(KB_KEY) || Math.round(window.innerHeight * 0.42);
-function kbAnim() {
+function kbAnim(tr) {
   const body = document.body;
+  document.documentElement.style.setProperty('--kb-tr', tr);
   body.classList.add('kb-anim');
   clearTimeout(kbAnim.t);
-  kbAnim.t = setTimeout(() => body.classList.remove('kb-anim'), 700);
+  kbAnim.t = setTimeout(() => body.classList.remove('kb-anim'), 450);
+}
+// Невидимое поле вверху экрана. Касание поля ввода сначала фокусирует его: клавиатура открывается,
+// а iOS не сдвигает страницу (сдвигать незачем — поле и так видно). Настоящее поле получает фокус,
+// когда уже стоит над клавиатурой, — поэтому ничего не дёргается и курсор не отстаёт.
+let proxy = null, proxyBase = '';
+function kbProxy() {
+  if (proxy) return proxy;
+  proxy = document.createElement('textarea');
+  proxy.className = 'kb-proxy';
+  proxy.tabIndex = -1;
+  proxy.setAttribute('aria-hidden', 'true');
+  proxy.rows = 1;
+  document.body.appendChild(proxy);
+  // если печатать начали раньше, чем фокус перешёл в настоящее поле, текст сразу виден там
+  proxy.addEventListener('input', () => {
+    const inp = root.querySelector('.composer [data-input]');
+    if (!inp) return;
+    inp.value = proxyBase + proxy.value;
+    inp.dispatchEvent(new Event('input'));
+  });
+  proxy.addEventListener('blur', () => setTimeout(() => { if (!kbFocused()) unlockKeyboard(); }, 0));
+  return proxy;
+}
+const kbFocused = () => {
+  const a = document.activeElement;
+  return !!a && (a === proxy || a.matches('.composer [data-input]'));
+};
+function openKeyboard(input) {
+  const px = kbProxy();
+  proxyBase = input.value;
+  px.value = '';
+  px.focus({ preventScroll: true });
+  lockKeyboard();
+  const t = Date.now();
+  const step = () => {
+    if (document.activeElement !== px) return;
+    const vv = window.visualViewport;
+    const kbUp = vv ? baseH - vv.height > 150 : true;
+    const visBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+    const ready = kbUp && Date.now() - lockedAt > 280 && input.getBoundingClientRect().bottom <= visBottom - 2;
+    if (!ready && Date.now() - t < 1300) return setTimeout(step, 16);
+    input.focus({ preventScroll: true });
+    if (document.activeElement === input) {
+      const n = input.value.length;
+      try { input.setSelectionRange(n, n); } catch (e) {}
+      px.value = '';
+    }
+  };
+  setTimeout(step, 16);
 }
 function setGeom(vvt, vvh) {
   const d = document.documentElement.style, c = document.querySelector('.composer');
@@ -70,15 +120,14 @@ function slideChat(from) {
   chat.style.transition = 'none';
   chat.style.transform = `translateY(${from}px)`;
   chat.offsetHeight;
-  chat.style.transition = 'transform .38s cubic-bezier(.2, .9, .1, 1)';
+  chat.style.transition = 'transform ' + (getComputedStyle(document.documentElement).getPropertyValue('--kb-tr').trim() || KB_IN);
   chat.style.transform = '';
-  setTimeout(() => { chat.style.transition = ''; }, 520);
+  setTimeout(() => { chat.style.transition = ''; }, 400);
 }
 function fitKeyboard() {
   if (!document.body.classList.contains('kb-open')) return;
-  const a = document.activeElement;
-  if (!a || !a.matches('.composer [data-input]')) {
-    if (Date.now() - lockedAt < 900) return;   // палец только коснулся — фокус вот-вот придёт
+  if (!kbFocused()) {
+    if (Date.now() - lockedAt < 900) return;   // фокус вот-вот придёт
     return unlockKeyboard();
   }
   const vv = window.visualViewport;
@@ -100,7 +149,7 @@ function lockKeyboard() {
   compB0 = cr.bottom;
   const anchor = anchorAbove(cr.top), a0 = anchor.getBoundingClientRect().bottom, gap = cr.top - a0;
   lockedAt = Date.now();
-  kbAnim();
+  kbAnim(KB_IN);
   body.classList.add('kb-open');
   setGeom(0, baseH - kbGuess());
   // переписка остаётся прижатой к полю ввода и плавно едет вверх вместе с клавиатурой
@@ -133,7 +182,7 @@ function unlockKeyboard() {
   const cr = c.getBoundingClientRect();
   const anchor = anchorAbove(cr.top), a0 = anchor.getBoundingClientRect().bottom, gap = cr.top - a0;
   const st = root.scrollTop;
-  kbAnim();
+  kbAnim(KB_OUT);
   body.classList.remove('kb-open');
   // переписка опускается вместе с клавиатурой, сообщение над полем остаётся над полем
   window.scrollTo(0, st);
@@ -388,32 +437,40 @@ function wireComposer() {
   input.addEventListener('input', grow);
   // Пока печатаешь: над клавиатурой только поле ввода, меню-островок плавно уезжает вниз
   input.addEventListener('focus', lockKeyboard);
-  // Поднимаем поле уже при касании: к моменту фокуса оно стоит над будущей клавиатурой,
-  // и iOS не сдвигает весь экран сам (из-за этого шапка уезжала и всё дёргалось).
-  // Если касание оказалось не нажатием (палец повёл), страховка ниже вернёт всё назад.
-  input.addEventListener('touchstart', () => { if (document.activeElement !== input) lockKeyboard(); }, { passive: true });
+  // Касание (не прокрутка и не долгое нажатие) по неактивному полю открывает клавиатуру через
+  // невидимое поле вверху — так iOS не сдвигает весь экран (см. openKeyboard)
+  let t0 = null;
+  input.addEventListener('touchstart', (e) => {
+    t0 = document.activeElement === input || e.touches.length > 1 ? null
+      : { x: e.touches[0].clientX, y: e.touches[0].clientY, at: Date.now() };
+  }, { passive: true });
+  input.addEventListener('touchmove', (e) => {
+    if (t0 && Math.hypot(e.touches[0].clientX - t0.x, e.touches[0].clientY - t0.y) > 10) t0 = null;
+  }, { passive: true });
+  input.addEventListener('touchend', (e) => {
+    const ok = t0 && document.activeElement !== input && Date.now() - t0.at < 500;
+    t0 = null;
+    if (!ok) return;
+    e.preventDefault();
+    openKeyboard(input);
+  }, { passive: false });
   // страховка: режим клавиатуры не должен оставаться включённым без фокуса в поле
   if (!document._kbGuard) {
     document._kbGuard = true;
     const guard = () => setTimeout(() => {
       if (!document.body.classList.contains('kb-open')) return;
-      const a = document.activeElement;
-      if (a && a.matches('.composer [data-input]')) return;
-      if (Date.now() - lockedAt < 900) return;
+      if (kbFocused() || Date.now() - lockedAt < 900) return;
       unlockKeyboard();
     }, 120);
     document.addEventListener('focusout', guard);
     document.addEventListener('touchend', guard, { passive: true });
     document.addEventListener('visibilitychange', guard);
   }
-  input.addEventListener('blur', () => setTimeout(() => {
-    if (document.activeElement && document.activeElement.matches('.composer [data-input]')) return;
-    unlockKeyboard();
-  }, 60));
+  input.addEventListener('blur', () => setTimeout(() => { if (!kbFocused()) unlockKeyboard(); }, 0));
   input.addEventListener('input', fitKeyboard);
   input.addEventListener('input', syncComposer);
   // Нажатие «Отправить», скрепки и микрофона не убирает клавиатуру
-  root.querySelectorAll('[data-send],[data-attach],[data-mic]').forEach((b) => b.addEventListener('pointerdown', (e) => { if (document.activeElement === input) e.preventDefault(); }));
+  root.querySelectorAll('[data-send],[data-attach],[data-mic]').forEach((b) => b.addEventListener('pointerdown', (e) => { if (kbFocused()) e.preventDefault(); }));
   root.querySelector('[data-send]').addEventListener('click', () => {
     if (Voice.active()) return Voice.stop(true);       // во время записи — расшифровать и сразу отправить
     if (root.querySelector('.composer.transcribing')) return;
@@ -439,8 +496,7 @@ function wireComposer() {
       if (!document.body.classList.contains('kb-open')) return;
       if (!downOk || Date.now() - lockedAt < 500) return;
       if (e.target.closest(skip)) return;
-      const inp = root.querySelector('[data-input]');
-      inp && inp.blur();
+      if (kbFocused()) document.activeElement.blur();
       unlockKeyboard();
     });
   }
@@ -626,6 +682,7 @@ async function send(text) {
   pending = [];
   const inp = root.querySelector('[data-input]');
   if (inp) { inp.value = ''; inp.style.height = 'auto'; }
+  if (proxy) { proxy.value = ''; proxyBase = ''; }
   if (Voice.active()) Voice.cancel();
   busy = chat.id; save(); render(); syncComposer();
   // Сохраняем оригиналы сразу, чтобы их можно было пересмотреть
