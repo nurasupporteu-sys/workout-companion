@@ -37,6 +37,7 @@ function autoTitle(text) {
 // Пока клавиатура открыта, страница не прокручивается: чат листается внутри своего окна
 // (высотой с видимую область), а поле стоит неподвижно прямо над клавиатурой.
 let kbBound = false;
+let lockedAt = 0;   // когда открылась клавиатура
 function fitKeyboard() {
   if (!document.body.classList.contains('kb-open')) return;
   const a = document.activeElement;
@@ -52,6 +53,7 @@ function lockKeyboard() {
   if (body.classList.contains('kb-open')) return;
   const y = window.scrollY;
   body.classList.add('kb-open');
+  lockedAt = Date.now();
   fitKeyboard();
   // окно чата открывается на том же месте, где был экран
   root.scrollTop = y;
@@ -321,9 +323,15 @@ function wireComposer() {
   // Нажатие на пустое место в чате (не на кнопку, ссылку или поле) убирает клавиатуру
   if (!root._tapToClose) {
     root._tapToClose = true;
+    // Важно, где палец коснулся, а не где отпустил: при открытии клавиатуры поле сдвигается,
+    // и «клик» может прийтись на чат — тогда клавиатура тут же закрылась бы
+    let downOk = false;
+    const skip = '.composer, button, a, input, textarea, select, [role=button], .msg-media';
+    root.addEventListener('pointerdown', (e) => { downOk = !e.target.closest(skip) && Date.now() - lockedAt > 500; }, true);
     root.addEventListener('click', (e) => {
       if (!document.body.classList.contains('kb-open')) return;
-      if (e.target.closest('.composer, button, a, input, textarea, select, [role=button], .msg-media')) return;
+      if (!downOk || Date.now() - lockedAt < 500) return;
+      if (e.target.closest(skip)) return;
       const inp = root.querySelector('[data-input]');
       inp && inp.blur();
       unlockKeyboard();
