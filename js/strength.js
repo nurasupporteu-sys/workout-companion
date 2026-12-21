@@ -486,12 +486,7 @@ function editTemplate(id) {
     if (ssAnim) {
       const { i, join } = ssAnim;
       ssAnim = null;
-      const cur = s.el.querySelector(`.tpl-ex[data-i="${i}"]`), prev = s.el.querySelector(`.tpl-ex[data-i="${i - 1}"]`);
-      const cls = join ? 'ss-joining' : 'ss-parting';
-      [cur, prev].forEach((x) => x && x.classList.add(cls));
-      cur && cur.classList.add(cls + '-cur');
-      prev && prev.classList.add(cls + '-prev');
-      setTimeout(() => [cur, prev].forEach((x) => x && x.classList.remove(cls, cls + '-cur', cls + '-prev')), 900);
+      playSSAnim(s.el.querySelector(`.tpl-ex[data-i="${i}"]`), s.el.querySelector(`.tpl-ex[data-i="${i - 1}"]`), join);
     }
     const del = s.el.querySelector('[data-del]');
     del && del.addEventListener('click', async () => {
@@ -556,6 +551,16 @@ function restAfter(w, i) {
   return { sec: rest, label: g.length > 1 ? 'Дальше: ' + exById(w.exercises[g[0]].exId).name : 'Отдых' };
 }
 
+let wexAnim = null; // { i, join } — какую связку суперсета анимировать после перерисовки
+// Та же анимация, что в шаблонах: карточки притягиваются друг к другу или отскакивают
+function playSSAnim(cur, prev, join) {
+  const cls = join ? 'ss-joining' : 'ss-parting';
+  [cur, prev].forEach((x) => x && x.classList.add(cls));
+  cur && cur.classList.add(cls + '-cur');
+  prev && prev.classList.add(cls + '-prev');
+  setTimeout(() => [cur, prev].forEach((x) => x && x.classList.remove(cls, cls + '-cur', cls + '-prev')), 900);
+}
+
 function renderActive() {
   clearInterval(tick);
   const w = state.activeWorkout;
@@ -585,13 +590,14 @@ function renderActive() {
         </div>
         <p class="muted small">${e.plan.reps ? `План: ${e.sets.length}×${esc(e.plan.reps)} · ` : ''}${e.plan.rest > 0 ? `отдых ${e.plan.rest} с` : 'без отдыха'}${e.plan.note ? ' · ' + esc(e.plan.note) : ''}</p>
         ${prev ? prevBlock(e, prev) : ''}
+        ${g.length > 1 && i === g[0] ? `<p class="ss-hint small">${icon('link')} Галочка засчитывает подход сразу во всех упражнениях ${setName(g.length).toLowerCase().replace(/т$/, 'та')}</p>` : ''}
         <div class="sets">
           <div class="set-row head"><span>#</span><span>кг</span><span>повт</span><span>отказ</span><span></span></div>
           ${e.sets.map((s, j) => `
             <div class="set-row ${s.done ? 'done' : ''} ${s.done && s.pr ? 'pr' : ''}" data-set="${j}">
               <span class="set-n">${j + 1}</span>
               <input data-f="kg" class="${s.kgAuto ? 'auto' : ''}" inputmode="decimal" value="${s.kg}" placeholder="${s.phKg}">
-              <input data-f="reps" inputmode="numeric" value="${s.reps}" placeholder="${s.phReps}">
+              <input data-f="reps" class="${s.repsAuto ? 'auto' : ''}" inputmode="numeric" value="${s.reps}" placeholder="${s.phReps}">
               <button class="fail ${s.fail ? 'on' : ''}" data-fail aria-label="Отказ">О</button>
               <button class="tick" data-done aria-label="Подход сделан">${icon('check')}</button>
             </div>`).join('')}
@@ -615,41 +621,64 @@ function renderActive() {
     const i = +card.dataset.ex, e = w.exercises[i];
     card.querySelectorAll('[data-set]').forEach((row) => {
       const s = e.sets[+row.dataset.set];
-      row.querySelectorAll('[data-f]').forEach((inp) => inp.addEventListener('input', () => {
-        s[inp.dataset.f] = inp.value;
-        if (inp.dataset.f === 'kg') {
-          s.kgAuto = false;
+      row.querySelectorAll('[data-f]').forEach((inp) => {
+        const f = inp.dataset.f, A = f + 'Auto';
+        // Подставленное из прошлого подхода значение исчезает при нажатии — видно подсказкой, можно сразу вводить своё
+        inp.addEventListener('focus', () => {
+          if (!s[A] || s[f] === '' || s.done) return;
+          inp.dataset.was = s[f]; inp.placeholder = s[f]; inp.value = '';
+        });
+        inp.addEventListener('blur', () => {
+          const was = inp.dataset.was;
+          if (was === undefined) return;
+          delete inp.dataset.was;
+          inp.placeholder = f === 'kg' ? s.phKg : s.phReps;
+          if (inp.value === '' && s[A]) { inp.value = was; s[f] = was; }
+        });
+        inp.addEventListener('input', () => {
+          s[f] = inp.value; s[A] = false;
+          delete inp.dataset.was;
           inp.classList.remove('auto');
-          // Вес переносится во все следующие несделанные подходы, которые вы не меняли вручную
+          // Вес и повторы переносятся во все следующие несделанные подходы, которые вы не меняли вручную
           const j = +row.dataset.set;
           e.sets.forEach((t, k) => {
-            if (k <= j || t.done || (t.kg !== '' && !t.kgAuto)) return;
-            t.kg = inp.value; t.kgAuto = inp.value !== '';
-            const other = card.querySelector(`[data-set="${k}"] [data-f="kg"]`);
-            if (other) { other.value = inp.value; other.classList.toggle('auto', t.kgAuto); }
+            if (k <= j || t.done || (t[f] !== '' && !t[A])) return;
+            t[f] = inp.value; t[A] = inp.value !== '';
+            const other = card.querySelector(`[data-set="${k}"] [data-f="${f}"]`);
+            if (other && other !== document.activeElement) { other.value = inp.value; other.classList.toggle('auto', t[A]); }
           });
-        }
-        save();
-      }));
+          save();
+        });
+      });
       row.querySelector('[data-fail]').addEventListener('click', (ev) => {
         s.fail = !s.fail; ev.currentTarget.classList.toggle('on', s.fail); save();
       });
       row.querySelector('[data-done]').addEventListener('click', () => {
+        const j = +row.dataset.set, g = groupOf(w, i);
+        // В суперсете одна галочка засчитывает подход сразу во всех его упражнениях (у каждого свои вес и повторы)
+        const round = g.map((k) => ({ k, ex: w.exercises[k], set: w.exercises[k].sets[j] })).filter((x) => x.set);
         if (!s.done) {
-          if (s.kg === '' && s.phKg !== '') s.kg = s.phKg;       // пусто — берём прошлый результат
-          if (s.reps === '' && s.phReps !== '') s.reps = s.phReps;
-          if (s.reps === '' || num(s.reps) <= 0) return toast('Введите повторения');
-          s.done = true;
-          vibrate(30);
-          const rec = bestBefore(e.exId, w.start);
-          if (rec && e1rm(num(s.kg), num(s.reps)) > rec + 0.01 && !e.sets.some((t) => t !== s && t.done && e1rm(num(t.kg), num(t.reps)) >= e1rm(num(s.kg), num(s.reps)))) {
-            s.pr = true;
-            setTimeout(() => toast('🏆 Новый рекорд: ' + exById(e.exId).name), 50);
+          const todo = round.filter((x) => !x.set.done);
+          for (const { ex, set } of todo) {
+            const reps = set.reps !== '' ? set.reps : set.phReps;
+            if (reps === '' || num(reps) <= 0) return toast(round.length > 1 ? 'Введите повторения: ' + exById(ex.exId).name : 'Введите повторения');
           }
-          const r = restAfter(w, i);
+          const records = [];
+          for (const { ex, set } of todo) {
+            if (set.kg === '' && set.phKg !== '') set.kg = set.phKg;       // пусто — берём прошлый результат
+            if (set.reps === '' && set.phReps !== '') set.reps = set.phReps;
+            set.done = true;
+            const rec = bestBefore(ex.exId, w.start), cur = e1rm(num(set.kg), num(set.reps));
+            if (rec && cur > rec + 0.01 && !ex.sets.some((t) => t !== set && t.done && e1rm(num(t.kg), num(t.reps)) >= cur)) {
+              set.pr = true; records.push(exById(ex.exId).name);
+            }
+          }
+          vibrate(30);
+          if (records.length) setTimeout(() => toast('🏆 Новый рекорд: ' + records.join(', ')), 50);
+          const r = restAfter(w, round[round.length - 1].k);
           if (r.sec > 0) Timer.start(r.sec, r.label); else toast(r.label);
         } else {
-          s.done = false; s.pr = false;
+          round.forEach(({ set }) => { set.done = false; set.pr = false; });
         }
         save(); renderActive();
       });
@@ -657,7 +686,7 @@ function renderActive() {
   });
   root.querySelectorAll('[data-addset]').forEach((b) => b.addEventListener('click', () => {
     const e = w.exercises[+b.dataset.addset], last = e.sets[e.sets.length - 1];
-    e.sets.push({ kg: last ? last.kg : '', kgAuto: !!(last && last.kg !== ''), reps: '', fail: false, done: false, phKg: last ? last.kg || last.phKg : '', phReps: last ? last.reps || last.phReps : '' });
+    e.sets.push({ kg: last ? last.kg : '', kgAuto: !!(last && last.kg !== ''), reps: last ? last.reps : '', repsAuto: !!(last && last.reps !== ''), fail: false, done: false, phKg: last ? last.kg || last.phKg : '', phReps: last ? last.reps || last.phReps : '' });
     save(); renderActive();
   }));
   root.querySelectorAll('[data-rmset]').forEach((b) => b.addEventListener('click', () => {
@@ -669,6 +698,15 @@ function renderActive() {
     w.exercises.push(newWorkoutEx(ex.id)); save(); renderActive();
   }));
   root.querySelector('[data-finish]').addEventListener('click', finishWorkout);
+  if (wexAnim) {
+    const { i, join } = wexAnim;
+    wexAnim = null;
+    const cur = root.querySelector(`.wex[data-ex="${i}"]`);
+    cur && requestAnimationFrame(() => {
+      cur.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      playSSAnim(cur, root.querySelector(`.wex[data-ex="${i - 1}"]`), join);
+    });
+  }
   root.querySelector('[data-cancel]').addEventListener('click', async () => {
     if (!(await confirmSheet('Отменить тренировку? Записанные подходы не сохранятся.', 'Отменить тренировку'))) return;
     state.activeWorkout = null; Timer.stop(); save(); render();
@@ -677,6 +715,8 @@ function renderActive() {
 
 function exMenu(i) {
   const w = state.activeWorkout;
+  const linkedNow = () => !!(i > 0 && w.exercises[i] && w.exercises[i].ss && w.exercises[i - 1].ss === w.exercises[i].ss);
+  const wasLinked = linkedNow(), exRef = w.exercises[i];
   const s = sheet(`<h2>${esc(exById(w.exercises[i].exId).name)}</h2>
     <label class="field"><span>Отдых между подходами, с</span><input data-rest inputmode="numeric" value="${w.exercises[i].plan.rest}"></label>
     <button class="btn ghost block" data-swap>Заменить упражнение</button>
@@ -685,6 +725,7 @@ function exMenu(i) {
     <button class="btn primary block" data-close>Готово</button>`, {
     onClose: () => {
       w.exercises[i] && (w.exercises[i].plan.rest = Math.max(0, r0(num(s.el.querySelector('[data-rest]').value))));
+      if (w.exercises[i] === exRef && linkedNow() !== wasLinked) wexAnim = { i, join: !wasLinked };
       save(); renderActive();
     },
   });
