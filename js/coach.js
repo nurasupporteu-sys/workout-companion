@@ -106,13 +106,8 @@ function setGeom(vvt, vvh) {
   d.setProperty('--vvh', vvh + 'px');
   if (c) d.setProperty('--comp-h', c.offsetHeight + 'px');
 }
-// Сообщение прямо над полем ввода — его держим на том же расстоянии от поля при открытии/закрытии
-function anchorAbove(compTop) {
-  const list = [...root.querySelectorAll('.chat > *')];
-  let best = null;
-  for (const el of list) { if (el.getBoundingClientRect().top < compTop) best = el; }
-  return best || root.querySelector('.chat');
-}
+// Как в Telegram: всё, что видно над полем, сдвигается ровно на столько же, на сколько поле
+const chatTop = () => { const ch = root.querySelector('.chat'); return ch ? ch.getBoundingClientRect().top : 0; };
 // Плавно довести переписку от старого положения на экране до нового
 function slideChat(from) {
   const chat = root.querySelector('.chat');
@@ -147,18 +142,16 @@ function lockKeyboard() {
   baseH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
   const cr = c ? c.getBoundingClientRect() : { top: baseH, bottom: baseH, height: 0 };
   compB0 = cr.bottom;
-  const anchor = anchorAbove(cr.top), a0 = anchor.getBoundingClientRect().bottom, gap = cr.top - a0;
+  const c0 = chatTop();
   lockedAt = Date.now();
   kbAnim(KB_IN);
   body.classList.add('kb-open');
   setGeom(0, baseH - kbGuess());
-  // переписка остаётся прижатой к полю ввода и плавно едет вверх вместе с клавиатурой
+  // переписка поднимается ровно на подъём поля — над полем остаётся то же, что было видно
+  const lift = Math.max(0, cr.top - (baseH - kbGuess() - 8 - cr.height));
   root.scrollTop = y;
-  // прокручиваем, только если сообщение иначе ушло бы под поле (короткий чат остаётся на месте)
-  const newTop = baseH - kbGuess() - 8 - cr.height;
-  const need = anchor.getBoundingClientRect().bottom - (newTop - Math.max(12, Math.min(gap, 40)));
-  if (need > 0) root.scrollTop += need;
-  slideChat(a0 - anchor.getBoundingClientRect().bottom);
+  root.scrollTop += chatTop() - (c0 - lift);
+  slideChat(c0 - chatTop());
   // островок в шапке: у самого верха чата — часть интерфейса, ниже — стеклянный островок
   const mark = () => body.classList.toggle('scrolled', root.scrollTop > 4);
   mark();
@@ -180,16 +173,15 @@ function unlockKeyboard() {
   if (!body.classList.contains('kb-open')) return;
   const c = root.querySelector(':scope > .composer');
   const cr = c.getBoundingClientRect();
-  const anchor = anchorAbove(cr.top), a0 = anchor.getBoundingClientRect().bottom, gap = cr.top - a0;
-  const st = root.scrollTop;
+  const c0 = chatTop(), st = root.scrollTop;
   kbAnim(KB_OUT);
   body.classList.remove('kb-open');
-  // переписка опускается вместе с клавиатурой, сообщение над полем остаётся над полем
+  // переписка опускается ровно на столько же, на сколько опускается поле
+  const tb = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tb-top'));
+  const restTop = (tb ? tb - 12 : compB0) - cr.height;
   window.scrollTo(0, st);
-  const normalTop = compB0 - cr.height;
-  const need = anchor.getBoundingClientRect().bottom - (normalTop - Math.max(12, gap));
-  if (need > 0) window.scrollBy(0, need);
-  slideChat(a0 - anchor.getBoundingClientRect().bottom);
+  window.scrollBy(0, chatTop() - (c0 + Math.max(0, restTop - cr.top)));
+  slideChat(c0 - chatTop());
 }
 // Прокрутка чата к концу — и в обычном режиме, и в окне при открытой клавиатуре
 function scrollChatEnd() {
