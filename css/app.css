@@ -920,7 +920,7 @@ body.kb-open .view[data-view="coach"] {
 body.kb-open .view[data-view="coach"] .chat { padding-bottom: calc(var(--comp-h, 60px) + 20px); }
 /* Поле двигаем свойством top (не transform): курсор iOS рисуется по настоящему положению поля.
    В обычном режиме top считается так же, как раньше bottom, — переход между режимами плавный */
-body[data-tab="coach"] .composer { top: calc(var(--lvh, 100vh) - var(--tabbar) - var(--safe-b) - 20px - var(--comp-h, 50px)); bottom: auto; }
+body[data-tab="coach"] .composer { top: calc(var(--tb-top, calc(var(--lvh, 100vh) - var(--tabbar) - var(--safe-b))) - 12px - var(--comp-h, 50px)); bottom: auto; }
 body.kb-open[data-tab="coach"] .composer { top: calc(var(--vvt, 0px) + var(--vvh, 100vh) - var(--comp-h, 60px) - 8px); transition: none; animation: none; }
 body.kb-anim[data-tab="coach"] .composer { transition: top var(--kb-tr) !important; }
 body.kb-anim[data-tab="coach"] .tabbar { transition: transform var(--kb-tr), opacity .2s ease; }

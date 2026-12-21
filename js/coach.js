@@ -480,7 +480,13 @@ function wireComposer() {
   root.querySelector('[data-attach]').addEventListener('click', attach);
   root.querySelector('[data-mic]').addEventListener('click', startVoice);
   // высота экрана для расчёта места поля (без клавиатуры; при открытой не обновляем)
-  const setLvh = () => { if (!document.body.classList.contains('kb-open')) document.documentElement.style.setProperty('--lvh', document.documentElement.clientHeight + 'px'); };
+  // место строки в обычном режиме считаем от настоящего верха таб-бара (высота экрана в PWA бывает неточной)
+  const setLvh = () => {
+    if (document.body.classList.contains('kb-open')) return;
+    const d = document.documentElement.style, tb = document.querySelector('.tabbar');
+    d.setProperty('--lvh', document.documentElement.clientHeight + 'px');
+    if (tb) d.setProperty('--tb-top', tb.offsetTop + 'px');
+  };
   setLvh();
   window.addEventListener('resize', setLvh);
   syncComposer();
