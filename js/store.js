@@ -9,6 +9,7 @@ const DEFAULTS = () => ({
     geminiModel: '',
     shareContext: true,       // передавать Gemini ваши данные
     restBetween: 180,         // отдых между упражнениями, сек
+    ssRest: false,            // суперсет: отдых между упражнениями внутри круга (каждое отмечается отдельно)
   },
   profile: {
     sex: 'm', age: 25, height: 180, weight: 75, activity: 1.55, goal: 'gain',

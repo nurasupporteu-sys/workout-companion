@@ -96,7 +96,7 @@ const D = {
   'Прогресс по упражнению': 'Exercise progress', 'Выбрать упражнение': 'Choose exercise', 'Программа загружена: 4 дня': 'Program loaded: 4 days',
   'Гигасет': 'Gigaset', 'Ультрасет': 'Ultraset', 'Мегасет': 'Megaset', 'Суперсет': 'Superset',
   'гигасет': 'gigaset', 'ультрасет': 'ultraset', 'мегасет': 'megaset', 'суперсет': 'superset',
-  'В суперсете': 'In superset', 'Галочка засчитывает подход сразу во всех упражнениях': 'One tick logs the set for every exercise in the', 'суперсета': 'superset', 'мегасета': 'mega set', 'ультрасета': 'ultra set', 'гигасета': 'giga set', 'Новый шаблон': 'New template', 'Напр. День 1 — Верх': 'E.g. Day 1 — Upper',
+  'В суперсете': 'In superset', 'Отдых внутри суперсета': 'Rest inside superset', 'Каждое упражнение отмечается отдельно, после него — свой отдых': 'Each exercise is ticked separately, with its own rest after it', 'Каждое упражнение суперсета отмечается отдельно, после него — свой отдых. Выключено — одна галочка засчитывает весь круг': 'Each superset exercise is ticked separately, with its own rest after it. Off — one tick logs the whole round', 'Галочка засчитывает подход сразу во всех упражнениях': 'One tick logs the set for every exercise in the', 'суперсета': 'superset', 'мегасета': 'mega set', 'ультрасета': 'ultra set', 'гигасета': 'giga set', 'Новый шаблон': 'New template', 'Напр. День 1 — Верх': 'E.g. Day 1 — Upper',
   'Заметка к дню (разминка, акценты)': 'Day note (warm-up, focus)', 'Убрать из суперсета': 'Remove from superset',
   'Суперсет с предыдущим': 'Superset with previous', 'Подходы': 'Sets', 'Повторы': 'Reps', 'Отдых, с': 'Rest, s',
   'Заметка (вес, темп, техника)': 'Note (weight, tempo, form)', 'Удалить шаблон': 'Delete template',

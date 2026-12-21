@@ -590,7 +590,7 @@ function renderActive() {
         </div>
         <p class="muted small">${e.plan.reps ? `План: ${e.sets.length}×${esc(e.plan.reps)} · ` : ''}${e.plan.rest > 0 ? `отдых ${e.plan.rest} с` : 'без отдыха'}${e.plan.note ? ' · ' + esc(e.plan.note) : ''}</p>
         ${prev ? prevBlock(e, prev) : ''}
-        ${g.length > 1 && i === g[0] ? `<p class="ss-hint small">${icon('link')} Галочка засчитывает подход сразу во всех упражнениях ${setName(g.length).toLowerCase().replace(/т$/, 'та')}</p>` : ''}
+        ${g.length > 1 && i === g[0] && !state.settings.ssRest ? `<p class="ss-hint small">${icon('link')} Галочка засчитывает подход сразу во всех упражнениях ${setName(g.length).toLowerCase().replace(/т$/, 'та')}</p>` : ''}
         <div class="sets">
           <div class="set-row head"><span>#</span><span>кг</span><span>повт</span><span>отказ</span><span></span></div>
           ${e.sets.map((s, j) => `
@@ -656,7 +656,9 @@ function renderActive() {
       row.querySelector('[data-done]').addEventListener('click', () => {
         const j = +row.dataset.set, g = groupOf(w, i);
         // В суперсете одна галочка засчитывает подход сразу во всех его упражнениях (у каждого свои вес и повторы)
-        const round = g.map((k) => ({ k, ex: w.exercises[k], set: w.exercises[k].sets[j] })).filter((x) => x.set);
+        // С «отдыхом внутри суперсета» каждое упражнение отмечается отдельно
+        const round = state.settings.ssRest ? [{ k: i, ex: e, set: s }]
+          : g.map((k) => ({ k, ex: w.exercises[k], set: w.exercises[k].sets[j] })).filter((x) => x.set);
         if (!s.done) {
           const todo = round.filter((x) => !x.set.done);
           for (const { ex, set } of todo) {
@@ -675,7 +677,7 @@ function renderActive() {
           }
           vibrate(30);
           if (records.length) setTimeout(() => toast('🏆 Новый рекорд: ' + records.join(', ')), 50);
-          const r = restAfter(w, round[round.length - 1].k);
+          const r = state.settings.ssRest ? restAfter(w, i) : restAfter(w, round[round.length - 1].k);
           if (r.sec > 0) Timer.start(r.sec, r.label); else toast(r.label);
         } else {
           round.forEach(({ set }) => { set.done = false; set.pr = false; });
@@ -721,6 +723,10 @@ function exMenu(i) {
     <label class="field"><span>Отдых между подходами, с</span><input data-rest inputmode="numeric" value="${w.exercises[i].plan.rest}"></label>
     <button class="btn ghost block" data-swap>Заменить упражнение</button>
     ${i > 0 ? ssToggle('data-sslink', !!(w.exercises[i].ss && w.exercises[i - 1].ss === w.exercises[i].ss), exById(w.exercises[i - 1].exId).name) : ''}
+    ${groupOf(w, i).length > 1 ? `<label class="switch-row">
+      <span>Отдых внутри суперсета<small>Каждое упражнение отмечается отдельно, после него — свой отдых</small></span>
+      <input type="checkbox" class="switch" data-ssrest ${state.settings.ssRest ? 'checked' : ''}>
+    </label>` : ''}
     <button class="btn danger-text block" data-rm>Удалить из тренировки</button>
     <button class="btn primary block" data-close>Готово</button>`, {
     onClose: () => {
@@ -745,9 +751,13 @@ function exMenu(i) {
     const row = ssb.closest('.ss-toggle');
     row.classList.toggle('on', ssb.checked);
     row.querySelector('.ss-text').firstChild.textContent = ssb.checked ? 'В суперсете' : 'Суперсет';
-    vibrate(8);
+    vibrate(ssb.checked ? 18 : 10);
     save();
+    // Сразу закрываем меню — карточки соединяются с анимацией, без «Готово»
+    setTimeout(() => s.close(), 180);
   });
+  const ssr = s.el.querySelector('[data-ssrest]');
+  ssr && ssr.addEventListener('change', () => { state.settings.ssRest = ssr.checked; vibrate(8); save(); });
   s.el.querySelector('[data-rm]').addEventListener('click', () => { w.exercises.splice(i, 1); s.close(); });
 }
 
