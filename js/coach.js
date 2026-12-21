@@ -83,9 +83,10 @@ function fitKeyboard() {
   }
   const vv = window.visualViewport;
   if (!vv) return setGeom(0, window.innerHeight);
-  const kb = baseH - vv.height - vv.offsetTop;
+  // высота клавиатуры не зависит от того, насколько iOS сдвинул экран (offsetTop)
+  const kb = baseH - vv.height;
   if (kb > 150) localStorage.setItem(KB_KEY, String(Math.round(kb)));
-  else if (Date.now() - lockedAt < 900) return;   // клавиатура ещё не выехала — держим прогноз
+  else if (Date.now() - lockedAt < 900 && vv.offsetTop < 2) return;   // клавиатура ещё не выехала — держим прогноз
   setGeom(Math.max(0, vv.offsetTop), vv.height);
 }
 function lockKeyboard() {
@@ -116,6 +117,9 @@ function lockKeyboard() {
     root._kbScroll = true;
     root.addEventListener('scroll', () => { if (body.classList.contains('kb-open')) mark(); }, { passive: true });
   }
+  // iOS может прислать итоговый размер одним событием или не прислать вовсе — сверяемся сами
+  setTimeout(fitKeyboard, 650);
+  setTimeout(fitKeyboard, 1100);
   if (!kbBound && window.visualViewport) {
     kbBound = true;
     visualViewport.addEventListener('resize', fitKeyboard);
