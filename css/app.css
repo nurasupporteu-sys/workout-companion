@@ -536,6 +536,20 @@ body:not([data-tab="coach"]) .composer { display: none; }
 .ss-hint { display: flex; align-items: center; gap: 6px; color: var(--accent); margin: 8px 0 0; }
 .ss-hint svg { width: 14px; height: 14px; flex: none; }
 
+/* Плитка отдыха между упражнениями */
+.rest-tile { display: flex; align-items: center; gap: 10px; margin: 14px 0 6px; padding: 10px 10px 10px 12px; border-radius: 20px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--fill)); border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); }
+.rt-ico { flex: none; width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; color: #fff; font-size: 19px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 75%, #fff), var(--accent)); }
+.rt-text { flex: 1; min-width: 0; font-weight: 650; font-size: 14px; line-height: 1.25; }
+.rt-text small { display: block; color: var(--muted); font-weight: 500; font-size: 12px; }
+.rt-step { flex: none; display: flex; align-items: center; gap: 6px; }
+.rt-step b { min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; font-size: 17px; }
+.rt-step .st-btn { width: 34px; height: 34px; font-size: 20px; }
+.tpl-save { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.tpl-save.saved { color: var(--ok); opacity: 1; }
+.tpl-save svg { width: 16px; height: 16px; }
+
 /* Сворачиваемые приёмы пищи */
 .meal-fold { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0; background: none; border: 0; color: inherit; text-align: left; font: inherit; }
 .meal-fold h2 { margin: 0; flex: none; }

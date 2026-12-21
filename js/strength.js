@@ -424,7 +424,7 @@ function editTemplate(id) {
       <h2>${orig ? 'Шаблон' : 'Новый шаблон'}</h2>
       <label class="field"><span>Название</span><input data-name value="${esc(t.name)}" placeholder="Напр. День 1 — Верх"></label>
       <label class="field"><span>Заметка к дню (разминка, акценты)</span><input data-tnote value="${esc(t.note || '')}" placeholder="Необязательно"></label>
-      <label class="field"><span>Отдых между упражнениями, с</span><input data-trb inputmode="numeric" value="${t.restBetween}"></label>
+      ${restTile(t.restBetween)}
       <div class="tpl-ex-list">${t.exercises.map((e, i) => {
         const inSS = e.ss && ((t.exercises[i - 1] || {}).ss === e.ss || (t.exercises[i + 1] || {}).ss === e.ss);
         const linked = i > 0 && e.ss && t.exercises[i - 1].ss === e.ss;
@@ -449,7 +449,7 @@ function editTemplate(id) {
       <p class="muted small">В суперсете одна галочка засчитывает подход во всех упражнениях, отдых общий — после каждого круга.</p>`;
     s.el.querySelector('[data-name]').addEventListener('input', (ev) => (t.name = ev.target.value));
     s.el.querySelector('[data-tnote]').addEventListener('input', (ev) => (t.note = ev.target.value));
-    s.el.querySelector('[data-trb]').addEventListener('input', (ev) => (t.restBetween = Math.max(0, r0(num(ev.target.value)))));
+    bindRestTile(s.el, () => t.restBetween, (v) => (t.restBetween = v));
     s.el.querySelectorAll('.tpl-ex').forEach((box) => {
       const e = t.exercises[+box.dataset.i];
       box.querySelectorAll('[data-k]').forEach((inp) => inp.addEventListener('input', () => {
@@ -511,6 +511,28 @@ function editTemplate(id) {
 }
 
 // ---------- Активная тренировка ----------
+// Плитка «Отдых между упражнениями» со степпером ±15 с — отдельно от обычных полей
+const fmtRest = (sec) => (sec >= 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : `${sec} с`);
+function restTile(sec) {
+  return `<div class="rest-tile" data-resttile>
+    <span class="rt-ico">${icon('timer')}</span>
+    <span class="rt-text">Отдых между упражнениями</span>
+    <span class="rt-step">
+      <button class="st-btn" data-rd="-15" aria-label="Меньше">−</button>
+      <b data-rv>${fmtRest(sec)}</b>
+      <button class="st-btn" data-rd="15" aria-label="Больше">+</button>
+    </span>
+  </div>`;
+}
+function bindRestTile(el, get, set, onChange) {
+  const tile = el.querySelector('[data-resttile]');
+  tile.querySelectorAll('[data-rd]').forEach((b) => b.addEventListener('click', () => {
+    const v = Math.min(900, Math.max(0, get() + +b.dataset.rd));
+    set(v); tile.querySelector('[data-rv]').textContent = fmtRest(v); vibrate(6);
+    onChange && onChange(v);
+  }));
+}
+
 function defaultRestBetween() { return state.settings.restBetween ?? 180; }
 
 function startWorkout(tplId) {
@@ -731,19 +753,24 @@ function renderActive() {
 // Меню всей тренировки: отдых между упражнениями (по умолчанию — из шаблона)
 function workoutMenu() {
   const w = state.activeWorkout;
+  w.restBetween ??= defaultRestBetween();
   const tpl = state.templates.find((x) => x.id === w.templateId);
   const s = sheet(`<h2>${esc(w.name)}</h2>
-    <label class="field"><span>Отдых между упражнениями, с</span><input data-wrb inputmode="numeric" value="${w.restBetween ?? defaultRestBetween()}"></label>
-    ${tpl ? `<label class="switch-row"><span>Сохранить в шаблон<small>«${esc(tpl.name)}» — для следующих тренировок</small></span><input type="checkbox" class="switch" data-wtpl></label>` : ''}
-    <button class="btn primary block" data-close>Готово</button>`, {
-    onClose: () => {
-      if (state.activeWorkout !== w) return;
-      w.restBetween = Math.max(0, r0(num(s.el.querySelector('[data-wrb]').value)));
-      const keep = s.el.querySelector('[data-wtpl]');
-      if (tpl && keep && keep.checked) tpl.restBetween = w.restBetween;
-      save();
-    },
-  });
+    ${restTile(w.restBetween)}
+    ${tpl ? `<button class="btn ghost block tpl-save" data-wtpl></button>` : ''}
+    <button class="btn primary block" data-close>Готово</button>`, { onClose: () => save() });
+  const btn = s.el.querySelector('[data-wtpl]');
+  // Кнопка активна, только когда значение отличается от шаблона
+  const sync = () => {
+    if (!btn) return;
+    const same = (tpl.restBetween ?? defaultRestBetween()) === w.restBetween;
+    btn.disabled = same;
+    btn.classList.toggle('saved', same);
+    btn.innerHTML = same ? `${icon('check')} Как в шаблоне «${esc(tpl.name)}»` : `Сохранить в шаблон «${esc(tpl.name)}»`;
+  };
+  sync();
+  bindRestTile(s.el, () => w.restBetween, (v) => { w.restBetween = v; save(); }, sync);
+  btn && btn.addEventListener('click', () => { tpl.restBetween = w.restBetween; save(); vibrate(15); sync(); });
 }
 
 function exMenu(i) {
