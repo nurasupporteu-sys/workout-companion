@@ -31,7 +31,8 @@ function movePill(instant) {
 window.addEventListener('resize', () => movePill(true));
 
 // Шапки-островки: проявляются, как только экран прокручен от самого верха
-const markScrolled = () => document.body.classList.toggle('scrolled', window.scrollY > 4);
+// при открытой клавиатуре в чате страница заморожена — там за прокруткой следит само окно чата
+const markScrolled = () => { if (!document.body.classList.contains('kb-open')) document.body.classList.toggle('scrolled', window.scrollY > 4); };
 window.addEventListener('scroll', markScrolled, { passive: true });
 
 function show(tab) {

@@ -38,25 +38,78 @@ function autoTitle(text) {
 // (высотой с видимую область), а поле стоит неподвижно прямо над клавиатурой.
 let kbBound = false;
 let lockedAt = 0;   // когда открылась клавиатура
+// Клавиатура появляется ~0,45 с, а точный её размер iOS сообщает только в конце.
+// Поэтому поле и переписку поднимаем сразу при касании — на запомненную с прошлого раза высоту
+// клавиатуры, той же кривой, что у iOS. Когда придёт точный размер, поправка тоже плавная.
+const KB_KEY = 'wc-kb-h';
+let baseH = 0, compB0 = 0;
+const kbGuess = () => +localStorage.getItem(KB_KEY) || Math.round(window.innerHeight * 0.42);
+function kbAnim() {
+  const body = document.body;
+  body.classList.add('kb-anim');
+  clearTimeout(kbAnim.t);
+  kbAnim.t = setTimeout(() => body.classList.remove('kb-anim'), 700);
+}
+function setGeom(vvt, vvh) {
+  const d = document.documentElement.style, c = document.querySelector('.composer');
+  d.setProperty('--vvt', vvt + 'px');
+  d.setProperty('--vvh', vvh + 'px');
+  if (c) {
+    d.setProperty('--comp-h', c.offsetHeight + 'px');
+    // поле сдвигаем только трансформацией — так движение плавное и без перестройки страницы
+    d.setProperty('--kb-y', (vvt + vvh - 8 - compB0) + 'px');
+  }
+}
+// Сообщение прямо над полем ввода — его держим на том же расстоянии от поля при открытии/закрытии
+function anchorAbove(compTop) {
+  const list = [...root.querySelectorAll('.chat > *')];
+  let best = null;
+  for (const el of list) { if (el.getBoundingClientRect().top < compTop) best = el; }
+  return best || root.querySelector('.chat');
+}
+// Плавно довести переписку от старого положения на экране до нового
+function slideChat(from) {
+  const chat = root.querySelector('.chat');
+  if (!chat || Math.abs(from) < 2) return;
+  chat.style.transition = 'none';
+  chat.style.transform = `translateY(${from}px)`;
+  chat.offsetHeight;
+  chat.style.transition = 'transform .46s cubic-bezier(.32, .72, 0, 1)';
+  chat.style.transform = '';
+  setTimeout(() => { chat.style.transition = ''; }, 520);
+}
 function fitKeyboard() {
   if (!document.body.classList.contains('kb-open')) return;
   const a = document.activeElement;
-  if (!a || !a.matches('.composer [data-input]')) return unlockKeyboard();
-  const vv = window.visualViewport, d = document.documentElement.style;
-  const c = document.querySelector('.composer');
-  d.setProperty('--vvt', Math.max(0, vv ? vv.offsetTop : 0) + 'px');
-  d.setProperty('--vvh', (vv ? vv.height : window.innerHeight) + 'px');
-  if (c) d.setProperty('--comp-h', c.offsetHeight + 'px');
+  if (!a || !a.matches('.composer [data-input]')) {
+    if (Date.now() - lockedAt < 900) return;   // палец только коснулся — фокус вот-вот придёт
+    return unlockKeyboard();
+  }
+  const vv = window.visualViewport;
+  if (!vv) return setGeom(0, window.innerHeight);
+  const kb = baseH - vv.height - vv.offsetTop;
+  if (kb > 150) localStorage.setItem(KB_KEY, String(Math.round(kb)));
+  else if (Date.now() - lockedAt < 900) return;   // клавиатура ещё не выехала — держим прогноз
+  setGeom(Math.max(0, vv.offsetTop), vv.height);
 }
 function lockKeyboard() {
   const body = document.body;
   if (body.classList.contains('kb-open')) return;
+  const c = root.querySelector(':scope > .composer');
   const y = window.scrollY;
-  body.classList.add('kb-open');
+  baseH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  const cr = c ? c.getBoundingClientRect() : { top: baseH, bottom: baseH, height: 0 };
+  compB0 = cr.bottom;
+  const anchor = anchorAbove(cr.top), a0 = anchor.getBoundingClientRect().bottom, gap = cr.top - a0;
   lockedAt = Date.now();
-  fitKeyboard();
-  // окно чата открывается на том же месте, где был экран
+  kbAnim();
+  body.classList.add('kb-open');
+  setGeom(0, baseH - kbGuess());
+  // переписка остаётся прижатой к полю ввода и плавно едет вверх вместе с клавиатурой
   root.scrollTop = y;
+  const newTop = baseH - kbGuess() - 8 - cr.height;
+  root.scrollTop += anchor.getBoundingClientRect().bottom - (newTop - gap);
+  slideChat(a0 - anchor.getBoundingClientRect().bottom);
   // островок в шапке: у самого верха чата — часть интерфейса, ниже — стеклянный островок
   const mark = () => body.classList.toggle('scrolled', root.scrollTop > 4);
   mark();
@@ -73,9 +126,17 @@ function lockKeyboard() {
 function unlockKeyboard() {
   const body = document.body;
   if (!body.classList.contains('kb-open')) return;
-  const y = root.scrollTop;
+  const c = root.querySelector(':scope > .composer');
+  const cr = c.getBoundingClientRect();
+  const anchor = anchorAbove(cr.top), a0 = anchor.getBoundingClientRect().bottom, gap = cr.top - a0;
+  const st = root.scrollTop;
+  kbAnim();
   body.classList.remove('kb-open');
-  window.scrollTo(0, y);
+  // переписка опускается вместе с клавиатурой, сообщение над полем остаётся над полем
+  window.scrollTo(0, st);
+  const normalTop = compB0 - cr.height;
+  window.scrollBy(0, anchor.getBoundingClientRect().bottom - (normalTop - gap));
+  slideChat(a0 - anchor.getBoundingClientRect().bottom);
 }
 // Прокрутка чата к концу — и в обычном режиме, и в окне при открытой клавиатуре
 function scrollChatEnd() {
@@ -322,6 +383,11 @@ function wireComposer() {
   input.addEventListener('input', grow);
   // Пока печатаешь: над клавиатурой только поле ввода, меню-островок плавно уезжает вниз
   input.addEventListener('focus', lockKeyboard);
+  // начинаем поднимать поле уже при касании, вместе со стартом клавиатуры
+  input.addEventListener('touchstart', () => { if (document.activeElement !== input) lockKeyboard(); }, { passive: true });
+  input.addEventListener('touchend', () => setTimeout(() => {
+    if (document.activeElement !== input && document.body.classList.contains('kb-open')) unlockKeyboard();
+  }, 900), { passive: true });
   input.addEventListener('blur', () => setTimeout(() => {
     if (document.activeElement && document.activeElement.matches('.composer [data-input]')) return;
     unlockKeyboard();
