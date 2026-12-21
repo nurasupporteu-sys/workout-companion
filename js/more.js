@@ -242,8 +242,6 @@ function settings() {
     <h3>Язык</h3>
     <div class="seg" data-lang data-notr>${[['ru', 'Русский'], ['en', 'English']].map(([v, l]) => `<button data-v="${v}" class="${LANG === v ? 'on' : ''}">${l}</button>`).join('')}</div>
 
-    <h3>Тренировки</h3>
-    <label class="field"><span>Отдых между упражнениями, сек</span><input data-rb inputmode="numeric" value="${st.restBetween}"></label>
 
     <h3>Gemini API</h3>
     <label class="field"><span>Ключ API</span><input data-key type="password" value="${esc(st.geminiKey)}" placeholder="AIza…" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -294,7 +292,6 @@ function settings() {
   s.el.querySelector('[data-save]').addEventListener('click', () => {
     st.geminiKey = s.el.querySelector('[data-key]').value.trim();
     st.geminiModel = s.el.querySelector('[data-model]').value;
-    st.restBetween = Math.max(0, r0(num(s.el.querySelector('[data-rb]').value))) || 180;
     st.shareContext = s.el.querySelector('[data-share]').checked;
     save(); s.close(); toast('Сохранено'); render();
   });

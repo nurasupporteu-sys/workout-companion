@@ -416,6 +416,7 @@ function ssToggle(attr, on, prevName) {
 function editTemplate(id) {
   const orig = state.templates.find((t) => t.id === id);
   const t = orig ? JSON.parse(JSON.stringify(orig)) : { id: uid(), name: '', exercises: [] };
+  t.restBetween ??= defaultRestBetween();
   const s = sheet('', { tall: true });
   let ssAnim = null; // { i, join } — какую связку анимировать после перерисовки
   const draw = () => {
@@ -423,6 +424,7 @@ function editTemplate(id) {
       <h2>${orig ? 'Шаблон' : 'Новый шаблон'}</h2>
       <label class="field"><span>Название</span><input data-name value="${esc(t.name)}" placeholder="Напр. День 1 — Верх"></label>
       <label class="field"><span>Заметка к дню (разминка, акценты)</span><input data-tnote value="${esc(t.note || '')}" placeholder="Необязательно"></label>
+      <label class="field"><span>Отдых между упражнениями, с</span><input data-trb inputmode="numeric" value="${t.restBetween}"></label>
       <div class="tpl-ex-list">${t.exercises.map((e, i) => {
         const inSS = e.ss && ((t.exercises[i - 1] || {}).ss === e.ss || (t.exercises[i + 1] || {}).ss === e.ss);
         const linked = i > 0 && e.ss && t.exercises[i - 1].ss === e.ss;
@@ -444,9 +446,10 @@ function editTemplate(id) {
       <button class="btn primary block" data-save>Сохранить</button>
       ${orig ? '<button class="btn danger-text block" data-del>Удалить шаблон</button>' : ''}
       <p class="muted small">Порядок: зажмите упражнение и перетащите. Если вынести упражнение из суперсета, оно из него выйдет.</p>
-      <p class="muted small">В суперсете одна галочка засчитывает подход во всех упражнениях, отдых общий — после каждого круга. Между упражнениями — ${state.settings.restBetween} с (меняется в настройках).</p>`;
+      <p class="muted small">В суперсете одна галочка засчитывает подход во всех упражнениях, отдых общий — после каждого круга.</p>`;
     s.el.querySelector('[data-name]').addEventListener('input', (ev) => (t.name = ev.target.value));
     s.el.querySelector('[data-tnote]').addEventListener('input', (ev) => (t.note = ev.target.value));
+    s.el.querySelector('[data-trb]').addEventListener('input', (ev) => (t.restBetween = Math.max(0, r0(num(ev.target.value)))));
     s.el.querySelectorAll('.tpl-ex').forEach((box) => {
       const e = t.exercises[+box.dataset.i];
       box.querySelectorAll('[data-k]').forEach((inp) => inp.addEventListener('input', () => {
@@ -508,10 +511,13 @@ function editTemplate(id) {
 }
 
 // ---------- Активная тренировка ----------
+function defaultRestBetween() { return state.settings.restBetween ?? 180; }
+
 function startWorkout(tplId) {
   const t = state.templates.find((x) => x.id === tplId);
   state.activeWorkout = {
     id: uid(), templateId: tplId, name: t ? t.name : 'Тренировка', note: t ? t.note || '' : '', start: Date.now(), end: null,
+    restBetween: t && t.restBetween != null ? t.restBetween : defaultRestBetween(),
     exercises: t ? t.exercises.map((e) => newWorkoutEx(e.exId, e)) : [],
   };
   save();
@@ -550,7 +556,7 @@ function restAfter(w, i) {
   if (g.every(allDone)) {
     const next = w.exercises[g[g.length - 1] + 1];
     return next
-      ? { sec: state.settings.restBetween, label: 'Следующее: ' + exById(next.exId).name }
+      ? { sec: w.restBetween ?? defaultRestBetween(), label: 'Следующее: ' + exById(next.exId).name }
       : { sec: 0, label: 'Последнее упражнение сделано — можно завершать' };
   }
   const rest = groupRest(w.exercises, g);      // 0 — без отдыха
@@ -582,6 +588,7 @@ function renderActive() {
     <header class="top">
       <h1 class="grow">${esc(w.name)}</h1>
       <span class="elapsed" data-elapsed></span>
+      <button class="icon-btn sm" data-wmenu aria-label="Меню тренировки">${icon('more')}</button>
     </header>
     ${w.note ? `<p class="prev small day-note">${esc(w.note)}</p>` : ''}
     ${w.exercises.map((e, i) => {
@@ -705,6 +712,7 @@ function renderActive() {
     w.exercises.push(newWorkoutEx(ex.id)); save(); renderActive();
   }));
   root.querySelector('[data-finish]').addEventListener('click', finishWorkout);
+  root.querySelector('[data-wmenu]').addEventListener('click', workoutMenu);
   if (wexAnim) {
     const { i, join } = wexAnim;
     wexAnim = null;
@@ -717,6 +725,24 @@ function renderActive() {
   root.querySelector('[data-cancel]').addEventListener('click', async () => {
     if (!(await confirmSheet('Отменить тренировку? Записанные подходы не сохранятся.', 'Отменить тренировку'))) return;
     state.activeWorkout = null; Timer.stop(); save(); render();
+  });
+}
+
+// Меню всей тренировки: отдых между упражнениями (по умолчанию — из шаблона)
+function workoutMenu() {
+  const w = state.activeWorkout;
+  const tpl = state.templates.find((x) => x.id === w.templateId);
+  const s = sheet(`<h2>${esc(w.name)}</h2>
+    <label class="field"><span>Отдых между упражнениями, с</span><input data-wrb inputmode="numeric" value="${w.restBetween ?? defaultRestBetween()}"></label>
+    ${tpl ? `<label class="switch-row"><span>Сохранить в шаблон<small>«${esc(tpl.name)}» — для следующих тренировок</small></span><input type="checkbox" class="switch" data-wtpl></label>` : ''}
+    <button class="btn primary block" data-close>Готово</button>`, {
+    onClose: () => {
+      if (state.activeWorkout !== w) return;
+      w.restBetween = Math.max(0, r0(num(s.el.querySelector('[data-wrb]').value)));
+      const keep = s.el.querySelector('[data-wtpl]');
+      if (tpl && keep && keep.checked) tpl.restBetween = w.restBetween;
+      save();
+    },
   });
 }
 
