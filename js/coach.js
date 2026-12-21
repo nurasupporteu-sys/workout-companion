@@ -70,7 +70,7 @@ function slideChat(from) {
   chat.style.transition = 'none';
   chat.style.transform = `translateY(${from}px)`;
   chat.offsetHeight;
-  chat.style.transition = 'transform .46s cubic-bezier(.32, .72, 0, 1)';
+  chat.style.transition = 'transform .38s cubic-bezier(.2, .9, .1, 1)';
   chat.style.transform = '';
   setTimeout(() => { chat.style.transition = ''; }, 520);
 }
@@ -388,6 +388,10 @@ function wireComposer() {
   input.addEventListener('input', grow);
   // Пока печатаешь: над клавиатурой только поле ввода, меню-островок плавно уезжает вниз
   input.addEventListener('focus', lockKeyboard);
+  // Поднимаем поле уже при касании: к моменту фокуса оно стоит над будущей клавиатурой,
+  // и iOS не сдвигает весь экран сам (из-за этого шапка уезжала и всё дёргалось).
+  // Если касание оказалось не нажатием (палец повёл), страховка ниже вернёт всё назад.
+  input.addEventListener('touchstart', () => { if (document.activeElement !== input) lockKeyboard(); }, { passive: true });
   // страховка: режим клавиатуры не должен оставаться включённым без фокуса в поле
   if (!document._kbGuard) {
     document._kbGuard = true;

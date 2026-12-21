@@ -922,7 +922,7 @@ body.kb-open .view[data-view="coach"] .chat { padding-bottom: calc(var(--comp-h,
    В обычном режиме top считается так же, как раньше bottom, — переход между режимами плавный */
 body[data-tab="coach"] .composer { top: calc(var(--lvh, 100vh) - var(--tabbar) - var(--safe-b) - 20px - var(--comp-h, 50px)); bottom: auto; }
 body.kb-open[data-tab="coach"] .composer { top: calc(var(--vvt, 0px) + var(--vvh, 100vh) - var(--comp-h, 60px) - 8px); transition: none; animation: none; }
-body.kb-anim[data-tab="coach"] .composer { transition: top .46s cubic-bezier(.32, .72, 0, 1) !important; }
-body.kb-anim .view[data-view="coach"] .chat { transition: transform .46s cubic-bezier(.32, .72, 0, 1); }
+body.kb-anim[data-tab="coach"] .composer { transition: top .38s cubic-bezier(.2, .9, .1, 1) !important; }
+body.kb-anim .view[data-view="coach"] .chat { transition: transform .38s cubic-bezier(.2, .9, .1, 1); }
 /* в окне чата отступ под вырез уже есть у самого окна — у шапки он второй раз не нужен */
 body.kb-open .view[data-view="coach"] .island-hdr { top: 2px; }
