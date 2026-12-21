@@ -54,11 +54,7 @@ function setGeom(vvt, vvh) {
   const d = document.documentElement.style, c = document.querySelector('.composer');
   d.setProperty('--vvt', vvt + 'px');
   d.setProperty('--vvh', vvh + 'px');
-  if (c) {
-    d.setProperty('--comp-h', c.offsetHeight + 'px');
-    // поле сдвигаем только трансформацией — так движение плавное и без перестройки страницы
-    d.setProperty('--kb-y', (vvt + vvh - 8 - compB0) + 'px');
-  }
+  if (c) d.setProperty('--comp-h', c.offsetHeight + 'px');
 }
 // Сообщение прямо над полем ввода — его держим на том же расстоянии от поля при открытии/закрытии
 function anchorAbove(compTop) {
@@ -95,6 +91,7 @@ function fitKeyboard() {
 function lockKeyboard() {
   const body = document.body;
   if (body.classList.contains('kb-open')) return;
+  document.documentElement.style.setProperty('--lvh', document.documentElement.clientHeight + 'px');
   const c = root.querySelector(':scope > .composer');
   const y = window.scrollY;
   baseH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
@@ -107,8 +104,10 @@ function lockKeyboard() {
   setGeom(0, baseH - kbGuess());
   // переписка остаётся прижатой к полю ввода и плавно едет вверх вместе с клавиатурой
   root.scrollTop = y;
+  // прокручиваем, только если сообщение иначе ушло бы под поле (короткий чат остаётся на месте)
   const newTop = baseH - kbGuess() - 8 - cr.height;
-  root.scrollTop += anchor.getBoundingClientRect().bottom - (newTop - gap);
+  const need = anchor.getBoundingClientRect().bottom - (newTop - Math.max(12, Math.min(gap, 40)));
+  if (need > 0) root.scrollTop += need;
   slideChat(a0 - anchor.getBoundingClientRect().bottom);
   // островок в шапке: у самого верха чата — часть интерфейса, ниже — стеклянный островок
   const mark = () => body.classList.toggle('scrolled', root.scrollTop > 4);
@@ -135,7 +134,8 @@ function unlockKeyboard() {
   // переписка опускается вместе с клавиатурой, сообщение над полем остаётся над полем
   window.scrollTo(0, st);
   const normalTop = compB0 - cr.height;
-  window.scrollBy(0, anchor.getBoundingClientRect().bottom - (normalTop - gap));
+  const need = anchor.getBoundingClientRect().bottom - (normalTop - Math.max(12, gap));
+  if (need > 0) window.scrollBy(0, need);
   slideChat(a0 - anchor.getBoundingClientRect().bottom);
 }
 // Прокрутка чата к концу — и в обычном режиме, и в окне при открытой клавиатуре
@@ -337,6 +337,7 @@ function syncComposer() {
   c.classList.toggle('has-text', has || c.classList.contains('rec') || c.classList.contains('transcribing'));
   const grow = () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 140) + 'px'; };
   grow();
+  document.documentElement.style.setProperty('--comp-h', c.offsetHeight + 'px');
   if (document.body.classList.contains('kb-open')) fitKeyboard();
 }
 
@@ -383,11 +384,20 @@ function wireComposer() {
   input.addEventListener('input', grow);
   // Пока печатаешь: над клавиатурой только поле ввода, меню-островок плавно уезжает вниз
   input.addEventListener('focus', lockKeyboard);
-  // начинаем поднимать поле уже при касании, вместе со стартом клавиатуры
-  input.addEventListener('touchstart', () => { if (document.activeElement !== input) lockKeyboard(); }, { passive: true });
-  input.addEventListener('touchend', () => setTimeout(() => {
-    if (document.activeElement !== input && document.body.classList.contains('kb-open')) unlockKeyboard();
-  }, 900), { passive: true });
+  // страховка: режим клавиатуры не должен оставаться включённым без фокуса в поле
+  if (!document._kbGuard) {
+    document._kbGuard = true;
+    const guard = () => setTimeout(() => {
+      if (!document.body.classList.contains('kb-open')) return;
+      const a = document.activeElement;
+      if (a && a.matches('.composer [data-input]')) return;
+      if (Date.now() - lockedAt < 900) return;
+      unlockKeyboard();
+    }, 120);
+    document.addEventListener('focusout', guard);
+    document.addEventListener('touchend', guard, { passive: true });
+    document.addEventListener('visibilitychange', guard);
+  }
   input.addEventListener('blur', () => setTimeout(() => {
     if (document.activeElement && document.activeElement.matches('.composer [data-input]')) return;
     unlockKeyboard();
@@ -404,6 +414,10 @@ function wireComposer() {
   root.querySelector('[data-stoprec]').addEventListener('click', () => Voice.stop(false));
   root.querySelector('[data-attach]').addEventListener('click', attach);
   root.querySelector('[data-mic]').addEventListener('click', startVoice);
+  // высота экрана для расчёта места поля (без клавиатуры; при открытой не обновляем)
+  const setLvh = () => { if (!document.body.classList.contains('kb-open')) document.documentElement.style.setProperty('--lvh', document.documentElement.clientHeight + 'px'); };
+  setLvh();
+  window.addEventListener('resize', setLvh);
   syncComposer();
   // Нажатие на пустое место в чате (не на кнопку, ссылку или поле) убирает клавиатуру
   if (!root._tapToClose) {
