@@ -3,7 +3,7 @@ import { state, save } from './store.js';
 import { isEn } from './i18n.js';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
-const FALLBACK_MODEL = 'gemini-2.5-flash';
+const FALLBACK_MODEL = 'gemini-flash-latest';
 
 export function hasKey() {
   return !!state.settings.geminiKey;
@@ -55,16 +55,31 @@ async function call(path, body, retries = 3) {
   }
 }
 
-// Если выбранная модель перегружена или пропала — пробуем запасную
-const SPARE = ['gemini-flash-latest', 'gemini-2.5-flash'];
+// Модель пропала (Google отключает старые версии — 404 «not found / no longer available»):
+// берём свежий список моделей, выбираем новую flash и запоминаем её. Перегружена — пробуем запасные.
+const gone = (e) => e.status === 404 || (e.status === 400 && /not (be )?found|no longer|not supported|deprecated/i.test(e.message));
+const SPARE = ['gemini-flash-latest'];
 async function withModel(fn) {
   const m = await model();
   try {
     return await fn(m);
   } catch (e) {
-    if (!(e.transient || e.status === 404)) throw e;
-    for (const alt of SPARE.filter((x) => x !== m)) {
-      try { return await fn(alt); } catch (e2) { if (!(e2.transient || e2.status === 404)) throw e2; }
+    if (!(e.transient || gone(e))) throw e;
+    const tried = new Set([m]);
+    if (gone(e)) {
+      let fresh = '';
+      try { fresh = pickDefaultModel((await listModels()).filter((x) => x.id !== m)); } catch { /* список недоступен — идём к запасным */ }
+      if (fresh && !tried.has(fresh)) {
+        tried.add(fresh);
+        try {
+          const r = await fn(fresh);
+          state.settings.geminiModel = fresh; save();   // новая модель работает — дальше сразу она
+          return r;
+        } catch (e2) { if (!(e2.transient || gone(e2))) throw e2; }
+      }
+    }
+    for (const alt of SPARE.filter((x) => !tried.has(x))) {
+      try { return await fn(alt); } catch (e2) { if (!(e2.transient || gone(e2))) throw e2; }
     }
     throw e;
   }
@@ -154,6 +169,16 @@ export async function generate({ system, contents, json = false, temperature }) 
   } catch {
     throw new Error('Gemini вернул ответ в неожиданном формате, попробуйте ещё раз');
   }
+}
+
+// Голосовое сообщение -> текст (запасной путь, когда распознавание речи в iOS недоступно)
+export async function transcribe(b64, mime = 'audio/wav') {
+  const t = await generate({
+    temperature: 0,
+    system: 'Ты дословно расшифровываешь голосовые сообщения. Язык — тот, на котором говорят (обычно русский, украинский или английский). Отвечай только текстом сказанного, без пояснений и кавычек. Если речи нет — ответь пустой строкой.',
+    contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mime, data: b64 } }, { text: 'Расшифруй.' }] }],
+  }).catch((e) => { if (/не дал ответа/.test(e.message)) return ''; throw e; });
+  return t.trim();
 }
 
 const image = (b64) => ({ inline_data: { mime_type: 'image/jpeg', data: b64 } });

@@ -10,6 +10,7 @@ import * as Media from './media.js';
 import * as MediaStore from './mediastore.js';
 import { esc, todayKey, prettyDate, r0, toast, confirmSheet, sheet } from './util.js';
 import { isEn } from './i18n.js';
+import * as Voice from './voice.js';
 
 let root = null;
 let busy = null;             // id чата, в котором тренер сейчас печатает
@@ -263,6 +264,42 @@ function contextText() {
   ].join('\n');
 }
 
+// Есть текст или вложение — микрофон уезжает в поле и превращается в «Отправить»
+function syncComposer() {
+  const c = root && root.querySelector(':scope > .composer');
+  if (!c) return;
+  const inp = c.querySelector('[data-input]');
+  const has = !!inp.value.trim() || pending.length > 0;
+  c.classList.toggle('has-text', has && !c.classList.contains('rec'));
+  const grow = () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 140) + 'px'; };
+  grow();
+  if (document.body.classList.contains('kb-open')) fitKeyboard();
+}
+
+// Голосовой ввод: распознанный текст дописывается в поле, отправляете сами
+let voiceBase = '';
+function toggleVoice() {
+  const c = root.querySelector(':scope > .composer'), inp = c.querySelector('[data-input]');
+  if (Voice.active()) return Voice.stop();
+  voiceBase = inp.value.trim() ? inp.value.replace(/\s*$/, ' ') : '';
+  Voice.start({
+    lang: isEn ? 'en-US' : 'ru-RU',
+    onState: (st) => {
+      c.classList.toggle('rec', st === 'rec');
+      c.classList.toggle('transcribing', st === 'busy');
+      inp.placeholder = st === 'rec' ? 'Говорите…' : st === 'busy' ? 'Распознаю…' : 'Вопрос тренеру…';
+      const mic = c.querySelector('[data-mic]');
+      mic.innerHTML = icon(st === 'rec' ? 'stop' : 'mic') + '<span class="mic-spin"></span>';
+      mic.setAttribute('aria-label', st === 'rec' ? 'Остановить запись' : 'Голосовой ввод');
+      if (st === 'rec') navigator.vibrate && navigator.vibrate(12);
+      syncComposer();
+    },
+    onText: (t) => { inp.value = voiceBase + t; syncComposer(); },
+    transcribe: async (b64, mime) => G.transcribe(b64, mime),
+    onError: (msg) => toast(msg, 4000),
+  });
+}
+
 function wireComposer() {
   const input = root.querySelector('[data-input]');
   const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; };
@@ -274,10 +311,13 @@ function wireComposer() {
     unlockKeyboard();
   }, 60));
   input.addEventListener('input', fitKeyboard);
-  // Нажатие «Отправить» и скрепки не убирает клавиатуру
-  root.querySelectorAll('[data-send],[data-attach]').forEach((b) => b.addEventListener('pointerdown', (e) => { if (document.activeElement === input) e.preventDefault(); }));
+  input.addEventListener('input', syncComposer);
+  // Нажатие «Отправить», скрепки и микрофона не убирает клавиатуру
+  root.querySelectorAll('[data-send],[data-attach],[data-mic]').forEach((b) => b.addEventListener('pointerdown', (e) => { if (document.activeElement === input) e.preventDefault(); }));
   root.querySelector('[data-send]').addEventListener('click', () => send(input.value));
   root.querySelector('[data-attach]').addEventListener('click', attach);
+  root.querySelector('[data-mic]').addEventListener('click', toggleVoice);
+  syncComposer();
   // Нажатие на пустое место в чате (не на кнопку, ссылку или поле) убирает клавиатуру
   if (!root._tapToClose) {
     root._tapToClose = true;
@@ -315,10 +355,13 @@ export function render(el, switched) {
     </div>`;
   const composerHtml = `
     <div class="composer">
-      <div class="attach-row" data-attach-row></div>
-      <button class="attach" data-attach aria-label="Прикрепить фото, видео или PDF">+</button>
-      <textarea data-input rows="1" placeholder="Вопрос тренеру…"></textarea>
-      <button class="send" data-send aria-label="Отправить" ${busy ? 'disabled' : ''}>${icon('up')}</button>
+      <button class="c-btn attach" data-attach aria-label="Прикрепить фото, видео или PDF">${icon('plus')}</button>
+      <div class="c-field">
+        <div class="attach-row" data-attach-row></div>
+        <textarea data-input rows="1" placeholder="Вопрос тренеру…"></textarea>
+        <button class="send" data-send aria-label="Отправить" ${busy ? 'disabled' : ''}>${icon('up')}</button>
+      </div>
+      <button class="c-btn mic" data-mic aria-label="Голосовой ввод">${icon('mic')}<span class="mic-spin"></span></button>
     </div>`;
   // Поле ввода не пересоздаём: иначе при отправке пропадает фокус и клавиатура закрывается посреди перерисовки
   const keep = root.querySelector(':scope > .composer');
@@ -382,6 +425,7 @@ function drawPending() {
     ? '<span class="thumb loading"><span class="spinner"></span></span>'
     : `<span class="thumb ${a.kind}">${a.thumb ? `<img src="${a.thumb}" alt="">` : icon('doc')}<button data-rm="${i}" aria-label="Убрать">${icon('close')}</button></span>`).join('');
   row.classList.toggle('show', pending.length > 0);
+  syncComposer();
   row.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => { pending.splice(+b.dataset.rm, 1); drawPending(); }));
 }
 
@@ -465,7 +509,8 @@ async function send(text) {
   pending = [];
   const inp = root.querySelector('[data-input]');
   if (inp) { inp.value = ''; inp.style.height = 'auto'; }
-  busy = chat.id; save(); render();
+  if (Voice.active()) Voice.cancel();
+  busy = chat.id; save(); render(); syncComposer();
   // Сохраняем оригиналы сразу, чтобы их можно было пересмотреть
   const msg = chat.msgs[chat.msgs.length - 1];
   for (const [i, f] of files.entries()) {
@@ -487,7 +532,7 @@ async function send(text) {
     busy = null; save();
     if (cur() === chat) {
       pending = files;                // вложения возвращаем, чтобы можно было отправить ещё раз
-      if (root.isConnected) { render(); root.querySelector('[data-input]').value = text; }
+      if (root.isConnected) { render(); root.querySelector('[data-input]').value = text; syncComposer(); }
     } else if (root.isConnected) render();
     return;
   }

@@ -147,7 +147,7 @@ const D = {
   'Спросите про технику, программу или питание. Например:': 'Ask about form, your program or nutrition. For example:',
   'Как правильно делать румынскую тягу?': 'How do I do a Romanian deadlift properly?', 'Чем добрать 150 г белка за день?': 'How do I hit 150 g of protein a day?',
   'Почему не растёт жим лёжа?': 'Why is my bench press stuck?', 'Прикрепить фото, видео или PDF': 'Attach a photo, video or PDF',
-  'Вопрос тренеру…': 'Ask your coach…', 'Отправить': 'Send', 'Отменить все изменения из этого ответа?': 'Undo all changes from this reply?',
+  'Вопрос тренеру…': 'Ask your coach…', 'Голосовой ввод': 'Voice input', 'Остановить запись': 'Stop recording', 'Говорите…': 'Speak…', 'Распознаю…': 'Transcribing…', 'Не расслышал — попробуйте ещё раз': 'Didn’t catch that — try again', 'Нет доступа к микрофону — разрешите его в настройках iPhone для этого приложения': 'No microphone access — allow it in iPhone settings for this app', 'Голосовой ввод не поддерживается на этом устройстве': 'Voice input isn’t supported on this device', 'Не удалось распознать речь': 'Couldn’t recognise speech', 'Отправить': 'Send', 'Отменить все изменения из этого ответа?': 'Undo all changes from this reply?',
   'Отменить изменения': 'Undo changes', 'Изменения отменены': 'Changes undone', 'Отменить нельзя: после этого данные менялись вручную': 'Cannot undo: the data was changed manually afterwards',
   'Очистить историю чата? Прикреплённые файлы тоже удалятся.': 'Clear chat history? Attached files will be deleted too.',
   'Не удалось открыть хранилище:': 'Could not open storage:', 'Файл пропал из памяти приложения — пришлите его заново': 'The file is gone from app storage — send it again',
