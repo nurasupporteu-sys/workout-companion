@@ -1,84 +1,70 @@
-// Голосовой ввод. Сначала — встроенное распознавание речи (текст появляется прямо во время речи).
-// Если его нет или iOS не даёт им пользоваться в приложении с экрана «Домой», записываем звук
-// и расшифровываем его через Gemini (WAV 16 кГц моно — формат, который Gemini точно принимает).
-let cur = null;   // { kind: 'sr' | 'rec', stop(), cancel() }
+// Голосовой ввод: запись с микрофона (с живыми уровнями громкости для «волны») и расшифровка через Gemini.
+// Встроенное распознавание iOS в приложении с экрана «Домой» почти не работает, поэтому всегда так.
+// Звук перед отправкой переводим в WAV 16 кГц моно — формат, который Gemini точно принимает.
+let cur = null;   // { stop(send), cancel() }
 
 export const active = () => !!cur;
-export function stop() { cur && cur.stop(); }
+export function stop(send = false) { cur && cur.stop(send); }
 export function cancel() { cur && cur.cancel(); }
 
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let srBroken = false;   // встроенное распознавание отказало — дальше сразу запись
-
-export function start(opts) {
+export async function start(opts) {
   if (cur) return;
-  if (SR && !srBroken) startSR(opts); else startRec(opts);
-}
-
-function startSR(opts) {
-  const r = new SR();
-  r.lang = opts.lang; r.continuous = true; r.interimResults = true;
-  let finalText = '', heard = false, cancelled = false, fellBack = false;
-  cur = { kind: 'sr', stop: () => r.stop(), cancel: () => { cancelled = true; r.abort(); } };
-  r.onstart = () => opts.onState('rec');
-  r.onresult = (e) => {
-    heard = true;
-    let interim = '';
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      const t = e.results[i][0].transcript;
-      if (e.results[i].isFinal) finalText += t; else interim += t;
-    }
-    if (!cancelled) opts.onText((finalText + interim).replace(/\s+/g, ' ').trimStart());
-  };
-  r.onerror = (e) => {
-    if (e.error === 'aborted' || e.error === 'no-speech') return;
-    if (e.error === 'not-allowed' && !heard) {
-      // В приложении с экрана «Домой» iOS часто не пускает к распознаванию — пробуем запись
-      srBroken = true; fellBack = true;
-      return;
-    }
-    if ((e.error === 'service-not-allowed' || e.error === 'network' || e.error === 'language-not-supported') && !heard) { srBroken = true; fellBack = true; return; }
-    opts.onError('Голосовой ввод: ' + e.error);
-  };
-  r.onend = () => {
-    cur = null;
-    opts.onState('idle');
-    if (fellBack && !cancelled) startRec(opts);
-  };
-  try { r.start(); } catch { cur = null; srBroken = true; startRec(opts); }
-}
-
-async function startRec(opts) {
   if (!navigator.mediaDevices || !window.MediaRecorder) return opts.onError('Голосовой ввод не поддерживается на этом устройстве');
+  cur = { stop: () => {}, cancel: () => {} };
   let stream;
-  cur = { kind: 'rec', stop: () => {}, cancel: () => {} };
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch {
     cur = null;
     return opts.onError('Нет доступа к микрофону — разрешите его в настройках iPhone для этого приложения');
   }
+  // Уровень громкости для полосок
+  const AC = window.AudioContext || window.webkitAudioContext;
+  let ac = null, raf = 0;
+  try {
+    ac = new AC();
+    const an = ac.createAnalyser();
+    an.fftSize = 512;
+    ac.createMediaStreamSource(stream).connect(an);
+    const buf = new Uint8Array(an.fftSize);
+    const loop = () => {
+      an.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (const v of buf) sum += ((v - 128) / 128) ** 2;
+      opts.onLevel && opts.onLevel(Math.min(1, Math.sqrt(sum / buf.length) * 4.5));
+      raf = requestAnimationFrame(loop);
+    };
+    loop();
+  } catch { /* без полосок — запись всё равно идёт */ }
+
   const mr = new MediaRecorder(stream);
   const chunks = [];
-  let cancelled = false;
+  let cancelled = false, sendAfter = false;
   const limit = setTimeout(() => mr.state === 'recording' && mr.stop(), 60000);
   mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   mr.onstop = async () => {
     clearTimeout(limit);
+    cancelAnimationFrame(raf);
+    ac && ac.close && ac.close().catch(() => {});
     stream.getTracks().forEach((t) => t.stop());
     if (cancelled || !chunks.length) { cur = null; return opts.onState('idle'); }
     opts.onState('busy');
+    let text = '';
     try {
       const wav = await toWav(new Blob(chunks, { type: mr.mimeType || chunks[0].type }));
-      const text = await opts.transcribe(await b64(wav), 'audio/wav');
-      if (text) opts.onText(text); else opts.onError('Не расслышал — попробуйте ещё раз');
+      text = await opts.transcribe(await b64(wav), 'audio/wav');
+      if (!text) opts.onError('Не расслышал — попробуйте ещё раз');
     } catch (e) {
       opts.onError((e && e.message) || 'Не удалось распознать речь');
     }
     cur = null;
     opts.onState('idle');
+    if (text) opts.onText(text, sendAfter);
   };
-  cur = { kind: 'rec', stop: () => mr.state === 'recording' && mr.stop(), cancel: () => { cancelled = true; mr.state === 'recording' && mr.stop(); } };
+  cur = {
+    stop: (send) => { sendAfter = !!send; mr.state === 'recording' && mr.stop(); },
+    cancel: () => { cancelled = true; mr.state === 'recording' && mr.stop(); },
+  };
   mr.start();
   opts.onState('rec');
 }

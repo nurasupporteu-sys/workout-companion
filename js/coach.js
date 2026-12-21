@@ -272,32 +272,46 @@ function syncComposer() {
   if (!c) return;
   const inp = c.querySelector('[data-input]');
   const has = !!inp.value.trim() || pending.length > 0;
-  c.classList.toggle('has-text', has && !c.classList.contains('rec'));
+  // во время записи и расшифровки поле тоже «развёрнуто»: микрофон уехал, внутри — кнопки
+  c.classList.toggle('has-text', has || c.classList.contains('rec') || c.classList.contains('transcribing'));
   const grow = () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 140) + 'px'; };
   grow();
   if (document.body.classList.contains('kb-open')) fitKeyboard();
 }
 
-// Голосовой ввод: распознанный текст дописывается в поле, отправляете сами
+// Голосовой ввод: пока идёт запись — в поле «волна», справа «стоп» и «отправить».
+// «Стоп» — текст появится в поле, «отправить» — расшифровка сразу уходит тренеру.
+const BARS = 17;
+const ENV = Array.from({ length: BARS }, (_, i) => 0.35 + 0.65 * Math.sin(Math.PI * (i + 0.5) / BARS) ** 1.6);
 let voiceBase = '';
-function toggleVoice() {
+function setVoiceState(st) {
   const c = root.querySelector(':scope > .composer'), inp = c.querySelector('[data-input]');
-  if (Voice.active()) return Voice.stop();
+  c.classList.toggle('rec', st === 'rec');
+  c.classList.toggle('transcribing', st === 'busy');
+  inp.placeholder = st === 'busy' ? 'Распознаю…' : 'Вопрос тренеру…';
+  if (st === 'rec') { navigator.vibrate && navigator.vibrate(12); if (document.activeElement === inp) inp.blur(); }
+  syncComposer();
+}
+function drawLevel(level) {
+  const bars = root.querySelectorAll('.wave i');
+  const t = performance.now() / 160;
+  bars.forEach((b, i) => {
+    const wob = 0.75 + 0.25 * Math.sin(t + i * 1.7);
+    b.style.transform = `scaleY(${Math.max(0.16, Math.min(1, level * ENV[i] * wob * 1.6 + 0.16 * ENV[i]))})`;
+  });
+}
+function startVoice() {
+  const c = root.querySelector(':scope > .composer'), inp = c.querySelector('[data-input]');
   voiceBase = inp.value.trim() ? inp.value.replace(/\s*$/, ' ') : '';
   Voice.start({
-    lang: isEn ? 'en-US' : 'ru-RU',
-    onState: (st) => {
-      c.classList.toggle('rec', st === 'rec');
-      c.classList.toggle('transcribing', st === 'busy');
-      inp.placeholder = st === 'rec' ? 'Говорите…' : st === 'busy' ? 'Распознаю…' : 'Вопрос тренеру…';
-      const mic = c.querySelector('[data-mic]');
-      mic.innerHTML = icon(st === 'rec' ? 'stop' : 'mic') + '<span class="mic-spin"></span>';
-      mic.setAttribute('aria-label', st === 'rec' ? 'Остановить запись' : 'Голосовой ввод');
-      if (st === 'rec') navigator.vibrate && navigator.vibrate(12);
+    onState: setVoiceState,
+    onLevel: drawLevel,
+    onText: (t, sendNow) => {
+      inp.value = voiceBase + t;
       syncComposer();
+      if (sendNow) send(inp.value);
     },
-    onText: (t) => { inp.value = voiceBase + t; syncComposer(); },
-    transcribe: async (b64, mime) => G.transcribe(b64, mime),
+    transcribe: (b64, mime) => G.transcribe(b64, mime),
     onError: (msg) => toast(msg, 4000),
   });
 }
@@ -316,9 +330,14 @@ function wireComposer() {
   input.addEventListener('input', syncComposer);
   // Нажатие «Отправить», скрепки и микрофона не убирает клавиатуру
   root.querySelectorAll('[data-send],[data-attach],[data-mic]').forEach((b) => b.addEventListener('pointerdown', (e) => { if (document.activeElement === input) e.preventDefault(); }));
-  root.querySelector('[data-send]').addEventListener('click', () => send(input.value));
+  root.querySelector('[data-send]').addEventListener('click', () => {
+    if (Voice.active()) return Voice.stop(true);       // во время записи — расшифровать и сразу отправить
+    if (root.querySelector('.composer.transcribing')) return;
+    send(input.value);
+  });
+  root.querySelector('[data-stoprec]').addEventListener('click', () => Voice.stop(false));
   root.querySelector('[data-attach]').addEventListener('click', attach);
-  root.querySelector('[data-mic]').addEventListener('click', toggleVoice);
+  root.querySelector('[data-mic]').addEventListener('click', startVoice);
   syncComposer();
   // Нажатие на пустое место в чате (не на кнопку, ссылку или поле) убирает клавиатуру
   if (!root._tapToClose) {
@@ -367,9 +386,11 @@ export function render(el, switched) {
       <div class="c-field">
         <div class="attach-row" data-attach-row></div>
         <textarea data-input rows="1" placeholder="Вопрос тренеру…"></textarea>
-        <button class="send" data-send aria-label="Отправить" ${busy ? 'disabled' : ''}>${icon('up')}</button>
+        <div class="wave" aria-hidden="true">${'<i></i>'.repeat(BARS)}</div>
+        <button class="stop-rec" data-stoprec aria-label="Остановить запись">${icon('stop')}</button>
+        <button class="send" data-send aria-label="Отправить" ${busy ? 'disabled' : ''}>${icon('up')}<span class="send-spin"></span></button>
       </div>
-      <button class="c-btn mic" data-mic aria-label="Голосовой ввод">${icon('mic')}<span class="mic-spin"></span></button>
+      <button class="c-btn mic" data-mic aria-label="Голосовой ввод">${icon('mic')}</button>
     </div>`;
   // Поле ввода не пересоздаём: иначе при отправке пропадает фокус и клавиатура закрывается посреди перерисовки
   const keep = root.querySelector(':scope > .composer');
