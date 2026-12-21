@@ -435,7 +435,7 @@ function editTemplate(id) {
           <div class="grid3">
             <label class="field"><span>Подходы</span><input data-k="sets" inputmode="numeric" value="${e.sets}"></label>
             <label class="field"><span>Повторы</span><input data-k="reps" value="${esc(e.reps)}" placeholder="8-10"></label>
-            <label class="field"><span>Отдых, с</span><input data-k="rest" inputmode="numeric" value="${e.rest}"></label>
+            <label class="field"><span>${inSS ? 'Отдых круга, с' : 'Отдых, с'}</span><input data-k="rest" inputmode="numeric" value="${e.rest}"></label>
           </div>
           <input class="note" data-k="note" value="${esc(e.note || '')}" placeholder="Заметка (вес, темп, техника)">
         </div>`;
@@ -444,7 +444,7 @@ function editTemplate(id) {
       <button class="btn primary block" data-save>Сохранить</button>
       ${orig ? '<button class="btn danger-text block" data-del>Удалить шаблон</button>' : ''}
       <p class="muted small">Порядок: зажмите упражнение и перетащите. Если вынести упражнение из суперсета, оно из него выйдет.</p>
-      <p class="muted small">В суперсете отдых указывается после каждого упражнения (0 — сразу к следующему). Между упражнениями — ${state.settings.restBetween} с (меняется в настройках).</p>`;
+      <p class="muted small">В суперсете одна галочка засчитывает подход во всех упражнениях, отдых общий — после каждого круга. Между упражнениями — ${state.settings.restBetween} с (меняется в настройках).</p>`;
     s.el.querySelector('[data-name]').addEventListener('input', (ev) => (t.name = ev.target.value));
     s.el.querySelector('[data-tnote]').addEventListener('input', (ev) => (t.note = ev.target.value));
     s.el.querySelectorAll('.tpl-ex').forEach((box) => {
@@ -452,13 +452,22 @@ function editTemplate(id) {
       box.querySelectorAll('[data-k]').forEach((inp) => inp.addEventListener('input', () => {
         const k = inp.dataset.k;
         e[k] = k === 'sets' || k === 'rest' ? Math.max(0, r0(num(inp.value))) : inp.value;
+        // отдых суперсета общий — синхронизируем у всех его упражнений
+        if (k === 'rest' && e.ss) s.el.querySelectorAll(`.tpl-ex[data-ss="${e.ss}"]`).forEach((o) => {
+          if (o === box) return;
+          t.exercises[+o.dataset.i].rest = e.rest;
+          o.querySelector('[data-k="rest"]').value = e.rest;
+        });
       }));
     });
     // Цепочка: одно нажатие — суперсет с предыдущим, ещё одно — разъединить
     s.el.querySelectorAll('[data-sslink]').forEach((b) => b.addEventListener('click', () => {
       const i = +b.dataset.sslink, prev = t.exercises[i - 1], cur = t.exercises[i];
       const join = !(cur.ss && prev.ss === cur.ss);
-      if (join) { prev.ss ||= uid(); cur.ss = prev.ss; }
+      if (join) {
+        prev.ss ||= uid(); cur.ss = prev.ss;
+        t.exercises.forEach((x) => x.ss === prev.ss && (x.rest = prev.rest));
+      }
       else {
         // разрываем цепочку: этот и следующие из той же группы получают новый id
         const old = cur.ss, nid = uid();
@@ -530,23 +539,21 @@ function groupOf(w, i) {
   return Array.from({ length: b - a + 1 }, (_, k) => a + k);
 }
 
-// Какой отдых запускать после отмеченного подхода
+// Отдых суперсета общий для всех его упражнений — храним одинаковым у каждого
+function groupRest(list, g) { return Number(list[g[g.length - 1]].plan ? list[g[g.length - 1]].plan.rest : list[g[g.length - 1]].rest) || 0; }
+function setGroupRest(w, g, sec) { g.forEach((k) => (w.exercises[k].plan.rest = sec)); }
+
+// Какой отдых запускать после отмеченного подхода (в суперсете — после всего круга)
 function restAfter(w, i) {
   const g = groupOf(w, i);
-  const ex = w.exercises[i];
-  const rest = Number(ex.plan.rest) || 0;      // 0 — без отдыха
   const allDone = (idx) => w.exercises[idx].sets.every((s) => s.done);
-  // Внутри суперсета: отдых — тот, что указан у этого упражнения (0 — сразу к следующему)
-  if (g.length > 1 && i !== g[g.length - 1]) {
-    const next = exById(w.exercises[i + 1].exId).name;
-    return rest > 0 ? { sec: rest, label: 'Дальше: ' + next } : { sec: 0, label: 'Сразу: ' + next };
-  }
   if (g.every(allDone)) {
     const next = w.exercises[g[g.length - 1] + 1];
     return next
       ? { sec: state.settings.restBetween, label: 'Следующее: ' + exById(next.exId).name }
       : { sec: 0, label: 'Последнее упражнение сделано — можно завершать' };
   }
+  const rest = groupRest(w.exercises, g);      // 0 — без отдыха
   if (rest <= 0) return { sec: 0, label: 'Без отдыха — следующий подход' };
   return { sec: rest, label: g.length > 1 ? 'Дальше: ' + exById(w.exercises[g[0]].exId).name : 'Отдых' };
 }
@@ -588,9 +595,9 @@ function renderActive() {
           <button class="wex-name" data-info="${i}">${esc(ex.name)}</button>${ssPos}
           <button class="icon-btn sm" data-exmenu="${i}" aria-label="Меню">${icon('more')}</button>
         </div>
-        <p class="muted small">${e.plan.reps ? `План: ${e.sets.length}×${esc(e.plan.reps)} · ` : ''}${e.plan.rest > 0 ? `отдых ${e.plan.rest} с` : 'без отдыха'}${e.plan.note ? ' · ' + esc(e.plan.note) : ''}</p>
+        <p class="muted small">${e.plan.reps ? `План: ${e.sets.length}×${esc(e.plan.reps)} · ` : ''}${(() => { const r = groupRest(w.exercises, g); return r > 0 ? `${g.length > 1 ? 'отдых после круга' : 'отдых'} ${r} с` : 'без отдыха'; })()}${e.plan.note ? ' · ' + esc(e.plan.note) : ''}</p>
         ${prev ? prevBlock(e, prev) : ''}
-        ${g.length > 1 && i === g[0] && !state.settings.ssRest ? `<p class="ss-hint small">${icon('link')} Галочка засчитывает подход сразу во всех упражнениях ${setName(g.length).toLowerCase().replace(/т$/, 'та')}</p>` : ''}
+        ${g.length > 1 && i === g[0] ? `<p class="ss-hint small">${icon('link')} Галочка засчитывает подход сразу во всех упражнениях ${setName(g.length).toLowerCase().replace(/т$/, 'та')}</p>` : ''}
         <div class="sets">
           <div class="set-row head"><span>#</span><span>кг</span><span>повт</span><span>отказ</span><span></span></div>
           ${e.sets.map((s, j) => `
@@ -656,9 +663,7 @@ function renderActive() {
       row.querySelector('[data-done]').addEventListener('click', () => {
         const j = +row.dataset.set, g = groupOf(w, i);
         // В суперсете одна галочка засчитывает подход сразу во всех его упражнениях (у каждого свои вес и повторы)
-        // С «отдыхом внутри суперсета» каждое упражнение отмечается отдельно
-        const round = state.settings.ssRest ? [{ k: i, ex: e, set: s }]
-          : g.map((k) => ({ k, ex: w.exercises[k], set: w.exercises[k].sets[j] })).filter((x) => x.set);
+        const round = g.map((k) => ({ k, ex: w.exercises[k], set: w.exercises[k].sets[j] })).filter((x) => x.set);
         if (!s.done) {
           const todo = round.filter((x) => !x.set.done);
           for (const { ex, set } of todo) {
@@ -677,7 +682,7 @@ function renderActive() {
           }
           vibrate(30);
           if (records.length) setTimeout(() => toast('🏆 Новый рекорд: ' + records.join(', ')), 50);
-          const r = state.settings.ssRest ? restAfter(w, i) : restAfter(w, round[round.length - 1].k);
+          const r = restAfter(w, i);
           if (r.sec > 0) Timer.start(r.sec, r.label); else toast(r.label);
         } else {
           round.forEach(({ set }) => { set.done = false; set.pr = false; });
@@ -716,25 +721,20 @@ function renderActive() {
 }
 
 function exMenu(i) {
-  const w = state.activeWorkout;
-  const linkedNow = () => !!(i > 0 && w.exercises[i] && w.exercises[i].ss && w.exercises[i - 1].ss === w.exercises[i].ss);
-  const wasLinked = linkedNow(), exRef = w.exercises[i];
-  const s = sheet(`<h2>${esc(exById(w.exercises[i].exId).name)}</h2>
-    <label class="field"><span>Отдых между подходами, с</span><input data-rest inputmode="numeric" value="${w.exercises[i].plan.rest}"></label>
+  const w = state.activeWorkout, exRef = w.exercises[i];
+  const restLabel = () => (groupOf(w, i).length > 1 ? 'Отдых между подходами суперсета, с' : 'Отдых между подходами, с');
+  const s = sheet(`<h2>${esc(exById(exRef.exId).name)}</h2>
+    <label class="field"><span data-restlabel>${restLabel()}</span><input data-rest inputmode="numeric" value="${groupRest(w.exercises, groupOf(w, i))}"></label>
     <button class="btn ghost block" data-swap>Заменить упражнение</button>
-    ${i > 0 ? ssToggle('data-sslink', !!(w.exercises[i].ss && w.exercises[i - 1].ss === w.exercises[i].ss), exById(w.exercises[i - 1].exId).name) : ''}
-    ${groupOf(w, i).length > 1 ? `<label class="switch-row">
-      <span>Отдых внутри суперсета<small>Каждое упражнение отмечается отдельно, после него — свой отдых</small></span>
-      <input type="checkbox" class="switch" data-ssrest ${state.settings.ssRest ? 'checked' : ''}>
-    </label>` : ''}
+    ${i > 0 ? ssToggle('data-sslink', !!(exRef.ss && w.exercises[i - 1].ss === exRef.ss), exById(w.exercises[i - 1].exId).name) : ''}
     <button class="btn danger-text block" data-rm>Удалить из тренировки</button>
     <button class="btn primary block" data-close>Готово</button>`, {
     onClose: () => {
-      w.exercises[i] && (w.exercises[i].plan.rest = Math.max(0, r0(num(s.el.querySelector('[data-rest]').value))));
-      if (w.exercises[i] === exRef && linkedNow() !== wasLinked) wexAnim = { i, join: !wasLinked };
+      if (w.exercises[i] === exRef) setGroupRest(w, groupOf(w, i), Math.max(0, r0(num(restInp.value))));
       save(); renderActive();
     },
   });
+  const restInp = s.el.querySelector('[data-rest]');
   s.el.querySelector('[data-swap]').addEventListener('click', () => {
     s.close();
     pickExercise((ex) => {
@@ -746,18 +746,28 @@ function exMenu(i) {
   const ssb = s.el.querySelector('[data-sslink]');
   ssb && ssb.addEventListener('change', () => {
     const cur = w.exercises[i], prev = w.exercises[i - 1];
-    if (ssb.checked) { prev.ss ||= uid(); cur.ss = prev.ss; } else cur.ss = uid();
-    normalizeSS(w.exercises);
+    const typed = Math.max(0, r0(num(restInp.value)));
+    if (ssb.checked) {
+      prev.ss ||= uid(); cur.ss = prev.ss;
+      normalizeSS(w.exercises);
+      // присоединяемся к суперсету предыдущего — берём его отдых
+      const r = groupRest(w.exercises, groupOf(w, i - 1).filter((k) => k !== i));
+      setGroupRest(w, groupOf(w, i), r); restInp.value = r;
+    } else {
+      cur.ss = uid();
+      normalizeSS(w.exercises);
+      setGroupRest(w, groupOf(w, i), typed);
+    }
+    s.el.querySelector('[data-restlabel]').textContent = restLabel();
     const row = ssb.closest('.ss-toggle');
     row.classList.toggle('on', ssb.checked);
     row.querySelector('.ss-text').firstChild.textContent = ssb.checked ? 'В суперсете' : 'Суперсет';
     vibrate(ssb.checked ? 18 : 10);
     save();
-    // Сразу закрываем меню — карточки соединяются с анимацией, без «Готово»
-    setTimeout(() => s.close(), 180);
+    // Карточки за меню соединяются сразу, меню остаётся открытым
+    wexAnim = { i, join: ssb.checked };
+    renderActive();
   });
-  const ssr = s.el.querySelector('[data-ssrest]');
-  ssr && ssr.addEventListener('change', () => { state.settings.ssRest = ssr.checked; vibrate(8); save(); });
   s.el.querySelector('[data-rm]').addEventListener('click', () => { w.exercises.splice(i, 1); s.close(); });
 }
 

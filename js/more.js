@@ -244,10 +244,6 @@ function settings() {
 
     <h3>Тренировки</h3>
     <label class="field"><span>Отдых между упражнениями, сек</span><input data-rb inputmode="numeric" value="${st.restBetween}"></label>
-    <label class="switch-row">
-      <span>Отдых внутри суперсета<small>Каждое упражнение суперсета отмечается отдельно, после него — свой отдых. Выключено — одна галочка засчитывает весь круг</small></span>
-      <input type="checkbox" class="switch" data-ssrest ${st.ssRest ? 'checked' : ''}>
-    </label>
 
     <h3>Gemini API</h3>
     <label class="field"><span>Ключ API</span><input data-key type="password" value="${esc(st.geminiKey)}" placeholder="AIza…" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -300,7 +296,6 @@ function settings() {
     st.geminiModel = s.el.querySelector('[data-model]').value;
     st.restBetween = Math.max(0, r0(num(s.el.querySelector('[data-rb]').value))) || 180;
     st.shareContext = s.el.querySelector('[data-share]').checked;
-    st.ssRest = s.el.querySelector('[data-ssrest]').checked;
     save(); s.close(); toast('Сохранено'); render();
   });
 }
