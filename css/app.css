@@ -339,7 +339,8 @@ body:has(.reordering) { overscroll-behavior: none; }
 /* Тренер */
 .chat { display: flex; flex-direction: column; gap: 8px; 
   /* последнее сообщение заканчивается в 14px над полем ввода; часть места уже даёт нижний отступ body */
-  padding-bottom: calc(var(--lvh, 100vh) - var(--tb-top, calc(var(--lvh, 100vh) - var(--tabbar) - var(--safe-b))) + 12px + var(--comp-h, 50px) + 14px - var(--tabbar) - var(--safe-b) - 34px); }
+  /* высоту экрана не используем: в приложении на iPhone она неточная. Меню стоит на safe-b * .6 + 10px, поле — ещё на 12px выше */
+  padding-bottom: calc(var(--safe-b) * .6 + 10px + 12px + var(--comp-h, 50px) + 14px - var(--safe-b) - 34px); }
 .chat-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .msg { max-width: 88%; padding: 11px 14px; border-radius: 22px; background: var(--glass); font-size: 15px;
   -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); }

@@ -165,8 +165,8 @@ async function callStream(path, body, onText, retries = 3) {
 // берём свежий список моделей, выбираем новую flash и запоминаем её. Перегружена — пробуем запасные.
 const gone = (e) => e.status === 404 || (e.status === 400 && /not (be )?found|no longer|not supported|deprecated/i.test(e.message));
 const SPARE = ['gemini-flash-latest'];
-// По умолчанию модель долго «думает» перед каждым ответом. Для разговора хватает низкого уровня —
-// ответ начинается заметно раньше. Модели, которые этой настройки не знают, спрашиваем без неё.
+// Короткие служебные запросы (название чата, расшифровка голоса) — с низким уровнем размышлений.
+// Ответы Тренера идут с обычным: на низком они заметно слабее. Модели без этой настройки спрашиваем без неё.
 const noThinking = new Set();
 async function quickly(m, body, send) {
   if (noThinking.has(m)) return send(body);
@@ -267,7 +267,7 @@ export async function generateWithTools({ system, contents, tools, temperature, 
   let reason = '';
   for (let i = 0; i < 2; i++) {
     if (onText) {
-      const r = await withModel((m) => quickly(m, body, (b) => callStream(`/models/${m}:streamGenerateContent?alt=sse`, b, onText)));
+      const r = await withModel((m) => callStream(`/models/${m}:streamGenerateContent?alt=sse`, body, onText));
       if (r.content && r.content.parts && r.content.parts.length) return r.content;
       reason = r.reason;
       if (r.blocked || reason === 'SAFETY') break;
