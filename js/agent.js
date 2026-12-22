@@ -5,7 +5,7 @@ import { state, save, saveNow } from './store.js';
 import { isEn, trName } from './i18n.js';
 import { MEALS, addEntryOn, foodById, searchFoods, saveFood, dayTotals } from './nutrition.js';
 import { setWeight, latestWeight, GOAL_LIMITS } from './more.js';
-import { allExercises, exById } from './strength.js';
+import { allExercises, exById, daysOf, WD } from './strength.js';
 import { MUSCLE_GROUPS } from './exercises.js';
 import { uid, todayKey, parseKey, num, r0, r1, fmt1, parseDuration, parsePace, fmtDuration, fmtPace } from './util.js';
 
@@ -115,11 +115,12 @@ export const TOOLS = [
   },
   {
     name: 'create_workout_template',
-    description: 'Создать шаблон тренировки (день программы). Упражнения подбираются по названию из справочника, новых — создаются. Если шаблон с таким названием есть — он заменяется.',
+    description: 'Создать шаблон тренировки (день программы). Упражнения подбираются по названию из справочника, новых — создаются. Если шаблон с таким названием есть — обновляется только то, что передано: чтобы поменять дни недели, передай name и weekdays без exercises.',
     parameters: {
       type: 'OBJECT',
       properties: {
         name: S('Название, напр. "День 1 — Верх"'),
+        weekdays: { type: 'ARRAY', description: 'По каким дням недели эта тренировка. Пустой список — без дней', items: { type: 'STRING', enum: WD } },
         exercises: {
           type: 'ARRAY',
           items: {
@@ -137,7 +138,7 @@ export const TOOLS = [
           },
         },
       },
-      required: ['name', 'exercises'],
+      required: ['name'],
     },
   },
   {
@@ -294,7 +295,7 @@ const HANDLERS = {
     return {
       result: {
         templates: state.templates.map((t) => ({
-          name: t.name,
+          name: t.name, weekdays: daysOf(t).map((i) => WD[i]),
           exercises: t.exercises.map((e) => ({ exercise: exById(e.exId).name, sets: e.sets, reps: e.reps, rest_sec: e.rest, superset_group: e.ss || null })),
         })),
         recent_workouts: ws.map((w) => ({
@@ -307,7 +308,11 @@ const HANDLERS = {
     };
   },
 
-  create_workout_template({ name, exercises }) {
+  create_workout_template({ name, exercises, weekdays }) {
+    const existing = state.templates.find((t) => norm(t.name) === norm(name));
+    if (!String(name || '').trim()) return { result: { error: 'нужно название шаблона' } };
+    if (!existing && !(exercises || []).length) return { result: { error: `шаблона «${name}» нет — передай упражнения или точное название из get_training` } };
+    const days = Array.isArray(weekdays) ? WD.map((_, i) => i).filter((i) => weekdays.includes(WD[i])) : null;
     const created = [];
     const list = (exercises || []).filter((it) => String(it.exercise || '').trim()).map((it) => {
       let ex = findExercise(it.exercise);
@@ -322,11 +327,10 @@ const HANDLERS = {
       if (e._ssPrev && i > 0) { list[i - 1].ss ||= uid(); e.ss = list[i - 1].ss; }
       delete e._ssPrev;
     });
-    const existing = state.templates.find((t) => norm(t.name) === norm(name));
-    if (existing) existing.exercises = list;
-    else state.templates.push({ id: uid(), name: String(name).trim(), exercises: list });
+    if (existing) { if (list.length) existing.exercises = list; if (days) existing.days = days; }
+    else state.templates.push({ id: uid(), name: String(name).trim(), exercises: list, ...(days ? { days } : {}) });
     save();
-    const actions = [`Шаблон «${name}»: ${list.length} упр.${existing ? ' (обновлён)' : ''}`];
+    const actions = [`Шаблон «${name}»: ${[list.length ? `${list.length} упр.` : '', days ? days.map((i) => WD[i]).join(', ') || 'без дней недели' : ''].filter(Boolean).join(' · ')}${existing ? ' (обновлён)' : ''}`];
     if (created.length) actions.push(`Новые упражнения: ${created.join(', ')}`);
     return { result: { ok: true, exercises: list.length, new_exercises: created }, actions };
   },
@@ -441,7 +445,7 @@ export function systemPrompt(contextText) {
 - Когда пользователь просит записать еду: найди продукт через search_foods и запиши через add_food_entries с food_id. Если в базе нет — оцени КБЖУ на 100 г сам и передай name и *_per100. Граммы не указаны — возьми типичную порцию и скажи об этом.
 - Приёмы пищи: breakfast — завтрак, lunch — обед, dinner — ужин, snack — перекус. Если приём не назван — выбери по времени суток.
 - Чтобы переложить записи по приёмам (например, всё записано в завтрак), сначала вызови get_diary, затем update_diary_entries. Учитывай added_at (время добавления) и тип еды. Если неясно — спроси.
-- Программу тренировок, которую присылает пользователь, заноси через create_workout_template — по одному шаблону на день. Отдых в секундах, суперсеты через superset_with_previous.
+- Программу тренировок, которую присылает пользователь, заноси через create_workout_template — по одному шаблону на день. Отдых в секундах, суперсеты через superset_with_previous, дни недели — через weekdays.
 - Названия упражнений бери из справочника дословно: ${allExercises().map((e) => e.name).join('; ')}. Если подходящего нет — дай новое название, оно создастся. Не подменяй упражнение похожим.
 - Если функция вернула error или errors — исправь и вызови снова или честно скажи, что не записалось.
 - Бег — log_run, вес — log_weight, цели — set_goals.

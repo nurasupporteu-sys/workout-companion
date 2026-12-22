@@ -111,7 +111,15 @@ function workoutVolume(w) {
 }
 
 // ---------- Экран ----------
-const TODAY_WD = () => ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'][new Date().getDay()];
+export const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const todayWd = () => (new Date().getDay() + 6) % 7;     // 0 — понедельник
+// Дни недели шаблона. Пока не выбраны — берём из названия («Пн — Верх»), как было раньше
+export function daysOf(t) {
+  if (Array.isArray(t.days)) return WD.map((_, i) => i).filter((i) => t.days.includes(i));
+  const i = WD.findIndex((d) => new RegExp(`^${d}(?![а-яё])`, 'i').test(t.name));
+  return i < 0 ? [] : [i];
+}
+const daysText = (t) => { const d = daysOf(t); return d.length === 7 ? 'Каждый день' : d.map((i) => WD[i]).join(', '); };
 
 let homeView = 'list';      // 'list' — тренировки, 'progress' — прогресс
 let histFilter = 'all';     // 'all' или id шаблона
@@ -208,8 +216,9 @@ function bindWeeks() {
 }
 
 // ---------- Вкладка «Тренировки»: программа + история по неделям ----------
-// Цель на неделю: своя или, пока не выбрана, по числу дней программы
-export const weekGoal = () => state.settings.weekGoal || Math.min(7, state.templates.length) || 3;
+// Цель на неделю: своя или, пока не выбрана, по дням недели и числу шаблонов программы
+const planDays = () => new Set(state.templates.flatMap(daysOf)).size;
+export const weekGoal = () => state.settings.weekGoal || Math.min(7, Math.max(planDays(), state.templates.length)) || 3;
 const doneThisWeek = () => { const m = mondayOf(Date.now()); return finished().filter((w) => mondayOf(w.start) === m).length; };
 const goalSegs = (done, goal) => `<div class="wg-segs${done >= goal ? ' ok' : ''}">${Array.from({ length: goal }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('')}</div>`;
 function goalHtml() {
@@ -250,7 +259,8 @@ function listHtml() {
       <h2>Программа</h2>
       ${state.templates.length ? state.templates.map((t) => `
         <div class="tpl">
-          <div class="tpl-info" data-edit="${t.id}"><b>${esc(t.name)}</b>${t.name.startsWith(TODAY_WD()) ? ' <em class="tag today-tag">сегодня</em>' : ''}
+          <div class="tpl-info" data-edit="${t.id}"><b>${esc(t.name)}</b>${daysOf(t).includes(todayWd()) ? ' <em class="tag today-tag">сегодня</em>' : ''}
+            ${t.days && t.days.length ? `<span class="tpl-days">${daysText(t)}</span>` : ''}
             <span class="muted small">${t.exercises.length} упр. · ${t.note ? esc(t.note.split('.')[0]) : t.exercises.map((e) => esc(exById(e.exId).name)).slice(0, 3).join(', ') + (t.exercises.length > 3 ? '…' : '')}</span></div>
           <button class="btn primary sm" data-start="${t.id}">Начать</button>
         </div>`).join('') : '<p class="muted">Шаблонов пока нет. Создайте день программы — упражнения, подходы, повторы и отдых.</p>'}
@@ -434,6 +444,7 @@ function editTemplate(id) {
   const orig = state.templates.find((t) => t.id === id);
   const t = orig ? JSON.parse(JSON.stringify(orig)) : { id: uid(), name: '', exercises: [] };
   t.restBetween ??= defaultRestBetween();
+  t.days = daysOf(t);
   const was = JSON.stringify(t);
   const s = sheet('', { tall: true, guard: () => JSON.stringify(t) !== was });
   let ssAnim = null; // { i, join } — какую связку анимировать после перерисовки
@@ -441,6 +452,7 @@ function editTemplate(id) {
     s.el.innerHTML = `
       <h2>${orig ? 'Шаблон' : 'Новый шаблон'}</h2>
       <label class="field"><span>Название</span><input data-name value="${esc(t.name)}" placeholder="Напр. День 1 — Верх"></label>
+      <div class="field"><span>Дни недели</span><div class="wd-row">${WD.map((d, i) => `<button class="wd${t.days.includes(i) ? ' on' : ''}" data-wd="${i}" aria-pressed="${t.days.includes(i)}">${d}</button>`).join('')}</div></div>
       <label class="field"><span>Заметка к дню (разминка, акценты)</span><input data-tnote value="${esc(t.note || '')}" placeholder="Необязательно"></label>
       ${restTile(t.restBetween)}
       <div class="tpl-ex-list">${t.exercises.map((e, i) => {
@@ -467,6 +479,11 @@ function editTemplate(id) {
       <p class="muted small">В суперсете одна галочка засчитывает подход во всех упражнениях, отдых общий — после каждого круга.</p>`;
     s.el.querySelector('[data-name]').addEventListener('input', (ev) => (t.name = ev.target.value));
     s.el.querySelector('[data-tnote]').addEventListener('input', (ev) => (t.note = ev.target.value));
+    s.el.querySelectorAll('[data-wd]').forEach((b) => b.addEventListener('click', () => {
+      const i = +b.dataset.wd, on = !t.days.includes(i);
+      t.days = WD.map((_, k) => k).filter((k) => (k === i ? on : t.days.includes(k)));
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); vibrate(8);
+    }));
     bindRestTile(s.el, () => t.restBetween, (v) => (t.restBetween = v));
     s.el.querySelectorAll('.tpl-ex').forEach((box) => {
       const e = t.exercises[+box.dataset.i];
