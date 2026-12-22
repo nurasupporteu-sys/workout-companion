@@ -913,6 +913,8 @@ body.kb-open .view[data-view="coach"] .island-hdr { top: 2px; }
 .repeat-btn:active { transform: scale(.98); background: var(--fill2); }
 .repeat-btn .mi { flex: none; width: 38px; height: 38px; border-radius: 11px; }
 .repeat-btn .mi svg { width: 24px; height: 24px; }
+/* отступ у самого списка, а не у строки: иначе вырос бы и компактный вид шторки */
+.repeat-btn + .food-list { padding-top: 14px; }
 .rep-txt { flex: 1; min-width: 0; }
 .rep-txt b { display: block; font-size: 15px; font-weight: 650; }
 .rep-txt small { display: block; margin-top: 1px; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
