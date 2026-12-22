@@ -311,11 +311,19 @@ function weekChart() {
 function yesterdayMeal(meal) {
   const of = (k) => (state.diary[k] || []).filter((e) => e.meal === meal);
   const now = of(day);
-  return of(shiftKey(day, -1)).filter((e) => {
-    const i = now.findIndex((x) => x.name === e.name && x.g === e.g);
+  // сначала вычитаем точные совпадения, потом — то же самое с другой порцией
+  const minus = (list, same) => list.filter((e) => {
+    const i = now.findIndex((x) => same(x, e));
     if (i >= 0) now.splice(i, 1);
     return i < 0;
   });
+  return minus(minus(of(shiftKey(day, -1)), (x, e) => x.name === e.name && x.g === e.g), (x, e) => x.name === e.name);
+}
+// Та же запись с другой порцией
+function withGrams(e, g) {
+  if (!(e.g > 0) || g === e.g) return e;
+  const k = g / e.g;
+  return { ...e, g, kcal: e.kcal * k, p: e.p * k, f: e.f * k, c: e.c * k };
 }
 // Копирует выбранные вчерашние записи в открытый день
 function repeatEntries(items) {
@@ -429,7 +437,9 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
   let committed = false;
   const yest = repeat ? repeat.items : [], many = yest.length > 1;
   const repSel = new Set();     // id отмеченных записей из «Как вчера»
-  const repItems = () => yest.filter((e) => repSel.has(e.id));
+  const repG = new Map();       // id → изменённая порция
+  const repNow = (e) => withGrams(e, repG.get(e.id) ?? e.g);
+  const repItems = () => yest.filter((e) => repSel.has(e.id)).map(repNow);
   const kcalOf = (list) => list.reduce((a, e) => a + e.kcal, 0);
   const count = () => sel.size + repSel.size;
   const s = sheet(`
@@ -445,14 +455,14 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
       <div class="rep-head">
         <button class="rep-main" data-repopen ${many ? 'aria-expanded="false"' : ''}>
           <span class="mi" style="--c:#30b0c7"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2.2-5.1L5 9"/><path d="M5 4.8V9h4.2"/><path d="M12 8.5V12l2.4 1.6"/></svg></span>
-          <span class="rep-txt"><b>Как вчера${many ? icon('chevR') : ''}</b><small data-notr>${esc(yest.map((e) => e.name).join(', '))}</small></span>
+          <span class="rep-txt"><b>Как вчера${many ? icon('chevR') : ''}</b><small data-notr data-repnames>${esc(yest.map((e) => e.name).join(', '))}</small></span>
           <span class="rep-k" data-repk></span>
         </button>
         <button class="qa-btn" data-repall aria-label="Отметить всё">${icon('plus', 'qa-plus')}${icon('check', 'qa-check')}</button>
       </div>
-      ${many ? `<div class="rep-body"><div>${yest.map((e) => `<button class="rep-item" data-repitem="${e.id}" aria-pressed="false" tabindex="-1">
-        <span class="rep-txt"><b data-notr>${esc(e.name)}</b><small>${r0(e.g)} г · ${r0(e.kcal)} ккал</small></span>
-        <span class="qa-btn">${icon('plus', 'qa-plus')}${icon('check', 'qa-check')}</span></button>`).join('')}</div></div>` : ''}
+      ${many ? `<div class="rep-body"><div>${yest.map((e) => `<div class="rep-item" data-repitem="${e.id}">
+        <button class="rep-pick" data-reppick tabindex="-1"><span class="rep-txt"><b data-notr>${esc(e.name)}</b><small data-repinfo></small></span></button>
+        <button class="qa-btn" data-repqa aria-pressed="false" aria-label="Отметить" tabindex="-1">${icon('plus', 'qa-plus')}${icon('check', 'qa-check')}</button></div>`).join('')}</div></div>` : ''}
     </div>` : ''}
     ${multi ? `<div class="mini-bar" data-minibar hidden><button class="btn primary block" data-commit></button></div>` : ''}
     <div data-list class="food-list"></div>
@@ -524,20 +534,32 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
   // Нажатие на сам продукт: граммы → «Отметить» (в обычном режиме — сразу onPick)
   const askMark = (f, g) => {
     const on = sel.get(f.id);
+    askGrams(f, on ? on.g : defG(f, g), !!on,
+      (grams) => { sel.set(f.id, { food: f, g: grams }); redrawRow(f.id, true); },
+      () => { sel.delete(f.id); redrawRow(f.id, false); });
+  };
+  // Порция записи из «Как вчера»: считаем от самой записи, она может отличаться от продукта в базе
+  const askRepeat = (e) => {
+    if (!(e.g > 0)) return repToggle(e.id);
+    const k = 100 / e.g, food = foodById(e.foodId);
+    askGrams({ name: e.name, kcal: e.kcal * k, p: e.p * k, f: e.f * k, c: e.c * k, servingG: food && food.servingG }, repNow(e).g, repSel.has(e.id),
+      (grams) => { repG.set(e.id, grams); repSel.add(e.id); drawRep(); },
+      () => { repSel.delete(e.id); drawRep(); });
+  };
+  const askGrams = (f, g, on, onOk, onUnmark) => {
     const a = sheet(`
       <h2>${esc(f.name)}</h2>
-      ${amountBlock(f, on ? on.g : defG(f, g))}
+      ${amountBlock(f, g)}
       <button class="btn primary block" data-ok>${on ? 'Сохранить' : 'Добавить'}</button>
       ${on ? '<button class="btn danger-text block" data-unmark>Убрать отметку</button>' : ''}`);
     wireAmount(a.el, f);
     a.el.querySelector('[data-ok]').addEventListener('click', () => {
       const grams = num(a.el.querySelector('[data-g]').value);
       if (grams <= 0) return toast('Введите граммы');
-      sel.set(f.id, { food: f, g: grams });
-      vibrate(10); a.close(); redrawRow(f.id, true);
+      vibrate(10); a.close(); onOk(grams);
     });
     const un = a.el.querySelector('[data-unmark]');
-    un && un.addEventListener('click', () => { sel.delete(f.id); a.close(); redrawRow(f.id, false); });
+    un && un.addEventListener('click', () => { a.close(); onUnmark(); });
   };
   const commit = () => {
     const n = count();
@@ -577,24 +599,29 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
     onPick(f.src === 'off' && !foodById(f.id) ? saveFood(f) : f, g);
   });
   q.addEventListener('input', draw);
-  // «Как вчера»: «+» отмечает всё, нажатие на строку раскрывает список, где можно выбрать отдельные продукты
+  // «Как вчера»: «+» отмечает всё, нажатие на строку раскрывает список. В списке «+» отмечает один продукт,
+  // нажатие на сам продукт — выбор порции, как у обычной еды
+  let drawRep = () => {}, repToggle = () => {};
   const rep = s.el.querySelector('[data-rep]');
   if (rep) {
     const setOk = (b, on, pop) => {
       b.classList.toggle('ok', on);
       if (pop) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
     };
-    const drawRep = () => {
+    drawRep = () => {
       const n = repSel.size, all = n === yest.length;
       rep.classList.toggle('sel', all);   // весь блок зелёный, только когда отмечено всё
       const ab = rep.querySelector('[data-repall]');
       setOk(ab, all, ab.classList.contains('ok') !== all);
-      rep.querySelector('[data-repk]').textContent = n && !all ? `${n} из ${yest.length}` : `${r0(kcalOf(yest))} ккал`;
+      rep.querySelector('[data-repk]').textContent = n && !all ? `${n} из ${yest.length}` : `${r0(kcalOf(yest.map(repNow)))} ккал`;
+      if (!many) rep.querySelector('[data-repnames]').textContent = `${yest[0].name} · ${r0(repNow(yest[0]).g)} ${tr('г')}`;
       rep.querySelectorAll('[data-repitem]').forEach((it) => {
-        const on = repSel.has(it.dataset.repitem);
+        const on = repSel.has(it.dataset.repitem), e = repNow(yest.find((x) => x.id === it.dataset.repitem));
+        it.querySelector('[data-repinfo]').innerHTML = `<b class="qa-g">${r0(e.g)} г</b> · ${r0(e.kcal)} ккал`;
         if (it.classList.contains('sel') === on) return;
-        it.classList.toggle('sel', on); it.setAttribute('aria-pressed', on);
-        setOk(it.querySelector('.qa-btn'), on, true);
+        it.classList.toggle('sel', on);
+        const b = it.querySelector('.qa-btn');
+        b.setAttribute('aria-pressed', on); setOk(b, on, true);
       });
       updBar();
     };
@@ -605,17 +632,21 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
     };
     rep.querySelector('[data-repall]').addEventListener('click', markAll);
     rep.querySelector('[data-repopen]').addEventListener('click', (ev) => {
-      if (!many) return markAll();
+      if (!many) return askRepeat(yest[0]);
       const open = rep.classList.toggle('open');
       ev.currentTarget.setAttribute('aria-expanded', open);
-      rep.querySelectorAll('[data-repitem]').forEach((it) => (it.tabIndex = open ? 0 : -1));
+      rep.querySelectorAll('.rep-item button').forEach((b) => (b.tabIndex = open ? 0 : -1));
       mini.expand();
     });
-    rep.querySelectorAll('[data-repitem]').forEach((it) => it.addEventListener('click', () => {
-      const id = it.dataset.repitem;
+    repToggle = (id) => {
       if (!repSel.delete(id)) repSel.add(id);
       vibrate(10); drawRep();
-    }));
+    };
+    rep.querySelectorAll('[data-repitem]').forEach((it) => {
+      const id = it.dataset.repitem;
+      it.querySelector('[data-repqa]').addEventListener('click', () => repToggle(id));
+      it.querySelector('[data-reppick]').addEventListener('click', () => askRepeat(yest.find((e) => e.id === id)));
+    });
     drawRep();
   }
   if (multi) s.el.querySelectorAll('[data-commit]').forEach((b) => b.addEventListener('click', () => {

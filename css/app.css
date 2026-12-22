@@ -939,8 +939,11 @@ body.kb-open .view[data-view="coach"] .island-hdr { top: 2px; }
 .rep-body > div { overflow: hidden; min-height: 0; border-radius: 0 0 20px 20px; opacity: 0; transition: opacity .3s; }
 .repeat-box.open .rep-body { grid-template-rows: 1fr; }
 .repeat-box.open .rep-body > div { opacity: 1; }
-.rep-item { display: flex; align-items: center; gap: 11px; width: 100%; padding: 8px 15px 8px 11px; text-align: left;
+.rep-item { display: flex; align-items: center; gap: 11px; width: 100%; padding: 0 15px 0 11px;
   position: relative; transition: background-color .35s ease; }
+.rep-pick { flex: 1; min-width: 0; display: flex; padding: 8px 0; text-align: left; }
+.rep-item .rep-txt small .qa-g { display: inline; font-size: inherit; font-weight: 650; }
+.rep-item.sel .qa-g { color: var(--ok); }
 .rep-item::before { content: ''; position: absolute; top: 0; left: 11px; right: 11px; height: 1px; background: var(--line); }
 .rep-item.sel { background: color-mix(in srgb, var(--ok) 16%, transparent); }
 .repeat-box.sel .rep-item.sel { background: none; }   /* отмечено всё — зелёный уже весь блок */
