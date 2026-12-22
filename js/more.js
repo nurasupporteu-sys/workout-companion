@@ -21,19 +21,15 @@ export function setWeight(kg, date) {
   save();
 }
 
-function backupBadge() {
+// Нужна ли копия: её ещё не было или последней больше двух недель
+function backupDue() {
   const hasData = Object.keys(state.diary).length + state.workouts.length + state.runs.length >= 3;
-  if (!hasData) return '';
-  const last = state.settings.lastBackup || 0;
-  if (!last) return 'пора сохранить';
-  const days = Math.floor((Date.now() - last) / 864e5);
-  return days >= 14 ? `${days} дн. назад` : '';
+  return hasData && Date.now() - (state.settings.lastBackup || 0) >= 14 * 864e5;
 }
 
 export function render(el) {
   root = el || root;
   const lastW = latestWeight();
-  const bBadge = backupBadge();
   root.innerHTML = `
     <header class="top"><h1>Ещё</h1></header>
     <section class="card menu">
@@ -44,7 +40,7 @@ export function render(el) {
     </section>
     <section class="card menu">
       <button data-go="settings"><span class="mi" style="--c:#8e8e93"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.8"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"/><circle cx="12" cy="12" r="6"/></svg></span>Настройки<small>${G.hasKey() ? '' : 'нужен ключ Gemini'}</small></button>
-      <button data-go="backup"><span class="mi" style="--c:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 18.5a4 4 0 0 1-.6-7.95 5.5 5.5 0 0 1 10.6 1.45 3.3 3.3 0 0 1-.5 6.5z"/><path d="M12 16v-5M9.8 13l2.2-2.2 2.2 2.2"/></svg></span>Резервная копия<small class="${bBadge ? 'warn-txt' : ''}">${bBadge}</small></button>
+      <button data-go="backup"><span class="mi" style="--c:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 18.5a4 4 0 0 1-.6-7.95 5.5 5.5 0 0 1 10.6 1.45 3.3 3.3 0 0 1-.5 6.5z"/><path d="M12 16v-5M9.8 13l2.2-2.2 2.2 2.2"/></svg></span>Резервная копия<small>${backupDue() ? '<i class="warn-dot" role="img" aria-label="пора сохранить"></i>' : ''}</small></button>
     </section>
     <section class="card menu">
       <button data-go="mealphoto"><span class="mi" style="--c:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a2 2 0 0 1 2-2h1.6l1.4-2h6l1.4 2H18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.2"/><path d="M18.5 3.2v2.6M17.2 4.5h2.6" /></svg></span>Оценить фото еды<small>экспериментально</small></button>

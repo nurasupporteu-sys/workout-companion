@@ -234,7 +234,7 @@ async function nameChat(chat) {
     const t = await G.generate({
       system: 'Придумай название для чата: 2–4 слова, суть разговора, на языке пользователя. Без кавычек, точки и эмодзи. Ответь только названием.',
       contents: [{ role: 'user', parts: [{ text: `Пользователь: ${(first.text || '[фото/файл]').slice(0, 600)}\n\nТренер: ${(reply.text || '').slice(0, 600)}` }] }],
-      temperature: 0.3,
+      temperature: 0.3, quick: true,
     });
     const title = (t || '').split('\n')[0].replace(/^["«'\s]+|["»'.\s]+$/g, '').trim();
     if (!title || title.length > 40 || chat.named) return;
@@ -438,6 +438,7 @@ function contextText() {
     `Цель: ${p.goal === 'gain' ? 'набор массы' : p.goal === 'loss' ? 'похудение' : 'поддержание'}. Пол ${p.sex === 'm' ? 'м' : 'ж'}, ${p.age} лет, рост ${p.height} см, вес ${lastW ? lastW.kg : p.weight} кг.`,
     `Норма: ${p.kcal} ккал, Б ${p.p} / Ж ${p.f} / У ${p.c} г.`,
     `Сегодня съедено: ${r0(t.kcal)} ккал, Б ${r0(t.p)} / Ж ${r0(t.f)} / У ${r0(t.c)}.`,
+    `Цель: ${Strength.weekGoal()} силовых в неделю.`,
     'Последние силовые:\n' + (Strength.contextSummary() || 'нет'),
     'Последние пробежки:\n' + (Running.contextSummary() || 'нет'),
   ].join('\n');

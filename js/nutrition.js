@@ -146,12 +146,9 @@ export function render(el) {
       const sum = list.reduce((a, e) => a + e.kcal, 0);
       const mp = list.reduce((a, e) => a + e.p, 0), mf = list.reduce((a, e) => a + e.f, 0), mc = list.reduce((a, e) => a + e.c, 0);
       const folded = !!(state.settings.mealsFolded || {})[k];
-      const prev = !list.length ? (state.diary[shiftKey(day, -1)] || []).filter((e) => e.meal === k) : [];
-      const prevKcal = prev.reduce((a, e) => a + e.kcal, 0);
       return `<section class="card meal${folded ? ' folded' : ''}${list.length ? '' : ' empty'}" data-meal="${k}">
         <div class="meal-head"><button class="meal-fold" data-fold="${k}" aria-expanded="${!folded}"><h2>${label}</h2>${list.length ? `<span class="fold-chev">${icon('chevR')}</span>` : ''}</button><span class="muted meal-sum">${list.length ? `<b>${r0(sum)} ккал</b><small>Б: <b class="mp">${r0(mp)}</b> · Ж: <b class="mf">${r0(mf)}</b> · У: <b class="mc">${r0(mc)}</b></small>` : ''}</span>
           <button class="add-btn" data-add="${k}" aria-label="Добавить в ${label}">+</button></div>
-        ${prev.length ? `<button class="repeat-btn" data-repeat="${k}">${icon('undo')}<span class="rep-txt">Как вчера: <span data-notr>${esc(prev.map((e) => e.name).slice(0, 2).join(', '))}${prev.length > 2 ? ` +${prev.length - 2}` : ''}</span></span><b>${r0(prevKcal)} ккал</b></button>` : ''}
         <div class="meal-body"><div>
         ${list.map((e) => `<div class="swipe-row" data-sw="${e.id}"><button class="swipe-del" data-sdel tabindex="-1" aria-label="Удалить">${icon('trash')}</button><button class="entry sw-item" data-entry="${e.id}">
             <span class="entry-name">${esc(e.name)}${e.approx ? ' <em class="tag">≈</em>' : ''}
@@ -176,9 +173,6 @@ export function render(el) {
   root.querySelector('[data-streak]').addEventListener('click', openStreak);
   root.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
     openAdd(b.dataset.add);
-  }));
-  root.querySelectorAll('[data-repeat]').forEach((b) => b.addEventListener('click', () => {
-    repeatYesterday(b.dataset.repeat);
   }));
   // Свернуть/развернуть приём пищи (запоминается)
   root.querySelectorAll('[data-fold]').forEach((b) => b.addEventListener('click', () => {
@@ -222,9 +216,15 @@ function weekChart() {
 }
 
 // ---------- Запись: изменить / удалить ----------
+// Что было в этом приёме пищи накануне. Уже повторили — не предлагаем ещё раз
+function yesterdayMeal(meal) {
+  const of = (k) => (state.diary[k] || []).filter((e) => e.meal === meal);
+  const prev = of(shiftKey(day, -1)), now = of(day);
+  return prev.every((e) => now.some((x) => x.name === e.name && x.g === e.g)) ? [] : prev;
+}
 // Повтор вчерашнего приёма пищи в один тап (с возможностью отменить)
 function repeatYesterday(meal) {
-  const d = day, prev = (state.diary[shiftKey(d, -1)] || []).filter((e) => e.meal === meal);
+  const d = day, prev = yesterdayMeal(meal);
   if (!prev.length) return;
   const copies = prev.map((e) => ({ ...e, id: uid(), t: Date.now() }));
   const ids = new Set(copies.map((e) => e.id));
@@ -331,7 +331,7 @@ function askAmount(meal, food, g) {
 // Универсальный выбор продукта (используется и для рецептов)
 const offCache = new Map();   // продукты, найденные в Open Food Facts, до сохранения в базу
 
-export function pickFood({ title, onPick, allowTools = true, meal, multi }) {
+export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat }) {
   // multi — режим отметок: «+» и выбор граммов только отмечают продукт, добавление — одной кнопкой внизу
   const sel = new Map();        // id → { food, g }
   let committed = false;
@@ -344,6 +344,12 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi }) {
       <button class="tool" data-tool="custom"><span class="mi" style="--c:#34c759"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5.5l3 3L9 18H6v-3z"/><path d="M13.5 7.5l3 3"/></svg></span>Свой продукт</button>
       <button class="tool" data-tool="text"><span class="mi" style="--c:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5l1.6 4.4L18 10.5l-4.4 1.6L12 16.5l-1.6-4.4L6 10.5l4.4-1.6z"/><path d="M18 15.5v3.5M16.25 17.25h3.5"/></svg></span>Описать</button>
     </div>` : ''}
+    ${repeat && repeat.items.length ? `<button class="repeat-btn" data-repeat>
+      <span class="mi" style="--c:#30b0c7"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2.2-5.1L5 9"/><path d="M5 4.8V9h4.2"/><path d="M12 8.5V12l2.4 1.6"/></svg></span>
+      <span class="rep-txt"><b>Как вчера</b><small data-notr>${esc(repeat.items.map((e) => e.name).join(', '))}</small></span>
+      <span class="rep-k">${r0(repeat.items.reduce((a, e) => a + e.kcal, 0))} ккал</span>
+      <span class="rep-plus">${icon('plus')}</span>
+    </button>` : ''}
     <div data-list class="food-list"></div>
     ${multi ? `<div class="qa-bar" data-qabar hidden><button class="btn primary block" data-commit></button></div>` : ''}`, {
     tall: true,
@@ -459,6 +465,8 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi }) {
     onPick(f.src === 'off' && !foodById(f.id) ? saveFood(f) : f, g);
   });
   q.addEventListener('input', draw);
+  const rep = s.el.querySelector('[data-repeat]');
+  rep && rep.addEventListener('click', () => { commit(); s.close(); repeat.run(); });
   if (multi) s.el.querySelector('[data-commit]').addEventListener('click', () => {
     const n = commit();
     s.close();
@@ -476,6 +484,7 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi }) {
 function openAdd(meal) {
   pickFood({
     title: 'Добавить: ' + mealName(meal), meal, onPick: (f, g) => askAmount(meal, f, g),
+    repeat: { items: yesterdayMeal(meal), run: () => repeatYesterday(meal) },
     multi: {
       add: (f, g) => addEntry(meal, f, g),
       done: (n) => { render(); vibrate(); toast(`Добавлено в «${mealName(meal)}»: ${n}`); },

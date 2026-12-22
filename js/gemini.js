@@ -165,6 +165,20 @@ async function callStream(path, body, onText, retries = 3) {
 // берём свежий список моделей, выбираем новую flash и запоминаем её. Перегружена — пробуем запасные.
 const gone = (e) => e.status === 404 || (e.status === 400 && /not (be )?found|no longer|not supported|deprecated/i.test(e.message));
 const SPARE = ['gemini-flash-latest'];
+// По умолчанию модель долго «думает» перед каждым ответом. Для разговора хватает низкого уровня —
+// ответ начинается заметно раньше. Модели, которые этой настройки не знают, спрашиваем без неё.
+const noThinking = new Set();
+async function quickly(m, body, send) {
+  if (noThinking.has(m)) return send(body);
+  try {
+    return await send({ ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel: 'low' } } });
+  } catch (e) {
+    if (e.status !== 400 || !/think/i.test(e.message)) throw e;
+    noThinking.add(m);
+    return send(body);
+  }
+}
+
 async function withModel(fn) {
   const m = await model();
   try {
@@ -253,7 +267,7 @@ export async function generateWithTools({ system, contents, tools, temperature, 
   let reason = '';
   for (let i = 0; i < 2; i++) {
     if (onText) {
-      const r = await withModel((m) => callStream(`/models/${m}:streamGenerateContent?alt=sse`, body, onText));
+      const r = await withModel((m) => quickly(m, body, (b) => callStream(`/models/${m}:streamGenerateContent?alt=sse`, b, onText)));
       if (r.content && r.content.parts && r.content.parts.length) return r.content;
       reason = r.reason;
       if (r.blocked || reason === 'SAFETY') break;
@@ -268,13 +282,14 @@ export async function generateWithTools({ system, contents, tools, temperature, 
   throw new Error('Gemini не дал ответа' + (reason ? ` (${reason})` : '') + ' — попробуйте переформулировать');
 }
 
-export async function generate({ system, contents, json = false, temperature }) {
+export async function generate({ system, contents, json = false, temperature, quick = false }) {
   const body = { contents };
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   body.generationConfig = {};
   if (json) body.generationConfig.responseMimeType = 'application/json';
   if (temperature !== undefined) body.generationConfig.temperature = temperature;
-  const data = await withModel((m) => call(`/models/${m}:generateContent`, body));
+  const send = (m) => (b) => call(`/models/${m}:generateContent`, b);
+  const data = await withModel((m) => (quick ? quickly(m, body, send(m)) : send(m)(body)));
   const text = textOf(data);
   if (!json) return text;
   try {
@@ -287,7 +302,7 @@ export async function generate({ system, contents, json = false, temperature }) 
 // Голосовое сообщение -> текст (запасной путь, когда распознавание речи в iOS недоступно)
 export async function transcribe(b64, mime = 'audio/wav') {
   const t = await generate({
-    temperature: 0,
+    temperature: 0, quick: true,
     system: 'Ты дословно расшифровываешь голосовые сообщения. Язык — тот, на котором говорят (обычно русский, украинский или английский). Отвечай только текстом сказанного, без пояснений и кавычек. Если речи нет — ответь пустой строкой.',
     contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mime, data: b64 } }, { text: 'Расшифруй.' }] }],
   }).catch((e) => { if (/не дал ответа/.test(e.message)) return ''; throw e; });

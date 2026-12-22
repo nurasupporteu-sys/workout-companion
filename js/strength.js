@@ -155,6 +155,7 @@ function bindHome() {
     on('[data-pickex]', () => pickExercise((ex) => showProgress(ex.id)));
     return;
   }
+  on('[data-goal]', editGoal);
   on('[data-newtpl]', () => editTemplate());
   on('[data-empty]', () => startWorkout(null));
   on('[data-start]', (b) => startWorkout(b.dataset.start));
@@ -207,8 +208,44 @@ function bindWeeks() {
 }
 
 // ---------- Вкладка «Тренировки»: программа + история по неделям ----------
+// Цель на неделю: своя или, пока не выбрана, по числу дней программы
+export const weekGoal = () => state.settings.weekGoal || Math.min(7, state.templates.length) || 3;
+const doneThisWeek = () => { const m = mondayOf(Date.now()); return finished().filter((w) => mondayOf(w.start) === m).length; };
+const goalSegs = (done, goal) => `<div class="wg-segs${done >= goal ? ' ok' : ''}">${Array.from({ length: goal }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('')}</div>`;
+function goalHtml() {
+  const goal = weekGoal(), done = doneThisWeek();
+  return `<button class="card week-goal" data-goal aria-label="Изменить цель на неделю">
+      <span class="wg-head"><b>Цель на неделю</b><span class="wg-n${done >= goal ? ' ok' : ''}"><strong>${done}</strong> из ${goal}</span>${icon('chevR')}</span>
+      ${goalSegs(done, goal)}
+    </button>`;
+}
+function editGoal() {
+  const s = sheet(`<h2>Цель на неделю</h2><div class="wg-sheet">
+    <div class="wg-step"><button class="st-btn" data-d="-1" aria-label="Меньше">−</button>
+      <div><strong data-n></strong><span data-u></span></div>
+      <button class="st-btn" data-d="1" aria-label="Больше">+</button></div>
+    <div data-segs></div>
+    <button class="btn primary block" data-close>Готово</button></div>`);
+  const draw = () => {
+    const n = weekGoal();
+    s.el.querySelector('[data-n]').textContent = n;
+    s.el.querySelector('[data-u]').textContent = plural(n, 'тренировка', 'тренировки', 'тренировок');
+    s.el.querySelector('[data-segs]').innerHTML = goalSegs(doneThisWeek(), n);
+    s.el.querySelector('[data-d="-1"]').disabled = n <= 1;
+    s.el.querySelector('[data-d="1"]').disabled = n >= 7;
+  };
+  s.el.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => {
+    state.settings.weekGoal = Math.max(1, Math.min(7, weekGoal() + +b.dataset.d));
+    save(); vibrate(8); draw();
+    const card = root.querySelector('[data-goal]');
+    if (card) { card.outerHTML = goalHtml(); root.querySelector('[data-goal]').addEventListener('click', editGoal); }
+  }));
+  draw();
+}
+
 function listHtml() {
   return `
+    ${goalHtml()}
     <section class="card">
       <h2>Программа</h2>
       ${state.templates.length ? state.templates.map((t) => `
@@ -264,17 +301,12 @@ function weeksHtml() {
     if (!weeks.length || weeks[weeks.length - 1].mon !== m) weeks.push({ mon: m, ws: [] });
     weeks[weeks.length - 1].ws.push(w);
   }
-  const perWeek = Math.max(1, state.templates.length);
   const html = weeks.slice(0, weeksShown).map(({ mon, ws }) => {
     const vol = ws.reduce((a, w) => a + workoutVolume(w), 0);
     const dur = ws.reduce((a, w) => a + (w.end - w.start) / 1000, 0);
-    const isCur = mon === mondayOf(Date.now());
-    const count = histFilter === 'all' && isCur && state.templates.length
-      ? `${ws.length} из ${perWeek}`
-      : `${ws.length} ${plural(ws.length, 'тренировка', 'тренировки', 'тренировок')}`;
+    const count = `${ws.length} ${plural(ws.length, 'тренировка', 'тренировки', 'тренировок')}`;
     return `<section class="card hweek">
       <div class="hweek-head"><h3>${weekLabel(mon)}</h3><span class="muted small">${count} · ${tons(vol)} · ${hoursMin(dur)}</span></div>
-      ${isCur && histFilter === 'all' && state.templates.length ? `<div class="hweek-bar"><i style="width:${Math.min(100, (ws.length / perWeek) * 100)}%"></i></div>` : ''}
       ${ws.map((w) => workoutRow(w, all)).join('')}
     </section>`;
   }).join('');

@@ -337,7 +337,9 @@ body:has(.reordering) { overscroll-behavior: none; }
 .rest-bar button { padding: 10px 11px; border-radius: 999px; background: var(--fill2); font-size: 14px; font-weight: 650; color: inherit; }
 
 /* Тренер */
-.chat { display: flex; flex-direction: column; gap: 8px; padding-bottom: 96px; }
+.chat { display: flex; flex-direction: column; gap: 8px; 
+  /* последнее сообщение заканчивается в 14px над полем ввода; часть места уже даёт нижний отступ body */
+  padding-bottom: calc(var(--lvh, 100vh) - var(--tb-top, calc(var(--lvh, 100vh) - var(--tabbar) - var(--safe-b))) + 12px + var(--comp-h, 50px) + 14px - var(--tabbar) - var(--safe-b) - 34px); }
 .chat-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .msg { max-width: 88%; padding: 11px 14px; border-radius: 22px; background: var(--glass); font-size: 15px;
   -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); }
@@ -697,8 +699,6 @@ body.scrolled .island-hdr::before { inset: 0; border-radius: 34px; opacity: 1; }
 .seg.chips button:last-child { margin-right: 18px; }
 .hweek-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .hweek-head h3 { margin: 0; font-size: 16px; }
-.hweek-bar { height: 5px; border-radius: 9px; background: var(--fill); margin: 9px 0 2px; overflow: hidden; }
-.hweek-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent2), var(--accent)); transition: width .6s cubic-bezier(.2, .8, .25, 1); }
 .hw { border-top: 1px solid var(--line); }
 .hweek .hw:first-of-type { margin-top: 8px; }
 .hweek .swipe-row .hw { margin-top: 0; }
@@ -906,13 +906,40 @@ body.kb-anim[data-tab="coach"] .tabbar { transition: transform var(--kb-tr), opa
 /* в окне чата отступ под вырез уже есть у самого окна — у шапки он второй раз не нужен */
 body.kb-open .view[data-view="coach"] .island-hdr { top: 2px; }
 
-/* Повтор вчерашнего приёма пищи */
-.repeat-btn { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 10px; padding: 9px 12px; border-radius: 16px;
-  background: var(--fill); font-size: 13.5px; color: var(--muted); text-align: left; transition: transform .15s, background .2s; }
+/* Повтор вчерашнего приёма пищи — строка в меню добавления, в стиле кнопок над ней */
+.repeat-btn { display: flex; align-items: center; gap: 11px; width: 100%; margin: 8px 0 6px; padding: 9px 11px; border-radius: 20px;
+  background: var(--fill); text-align: left; transition: transform .15s, background .2s; }
 .repeat-btn:active { transform: scale(.98); background: var(--fill2); }
-.repeat-btn .ico { width: 15px; height: 15px; color: var(--accent); flex: none; }
-.repeat-btn .rep-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.repeat-btn b { flex: none; color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
+.repeat-btn .mi { flex: none; width: 38px; height: 38px; border-radius: 11px; }
+.repeat-btn .mi svg { width: 24px; height: 24px; }
+.rep-txt { flex: 1; min-width: 0; }
+.rep-txt b { display: block; font-size: 15px; font-weight: 650; }
+.rep-txt small { display: block; margin-top: 1px; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rep-k { flex: none; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rep-plus { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  background: linear-gradient(180deg, var(--accent2), var(--accent)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35); }
+.rep-plus .ico { width: 16px; height: 16px; stroke-width: 2.6; }
+
+/* Цель: тренировок в неделю */
+.week-goal { display: block; width: 100%; text-align: left; transition: transform .15s; }
+.week-goal:active { transform: scale(.985); }
+.wg-head { display: flex; align-items: center; gap: 8px; }
+.wg-head b { flex: 1; font-size: 16px; font-weight: 700; }
+.wg-n { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wg-n strong { color: var(--text); font-size: 17px; }
+.wg-n.ok strong { color: var(--ok); }
+.wg-head .ico { width: 15px; height: 15px; color: var(--muted); }
+.wg-segs { display: flex; gap: 5px; margin-top: 11px; }
+.wg-segs i { flex: 1; height: 7px; border-radius: 9px; background: var(--fill2); transition: background .3s; }
+.wg-segs i.on { background: linear-gradient(90deg, var(--accent2), var(--accent)); }
+.wg-segs.ok i.on { background: var(--ok); }
+.wg-step { display: flex; align-items: center; justify-content: center; gap: 26px; margin: 20px 0 18px; }
+.wg-step .st-btn { width: 52px; height: 52px; }
+.wg-step .st-btn:disabled { opacity: .35; }
+.wg-step > div { min-width: 104px; text-align: center; }
+.wg-step strong { display: block; font-size: 58px; line-height: 1; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.wg-step span { display: block; margin-top: 5px; font-size: 13px; color: var(--muted); }
+.wg-sheet .wg-segs { margin: 0 0 20px; }
 
 /* Редактирование подходов в истории */
 .set-row.edit-set { grid-template-columns: 22px 1fr 1fr 42px 32px; }
@@ -931,7 +958,7 @@ body.kb-open .view[data-view="coach"] .island-hdr { top: 2px; }
 .mf-btn .ico { width: 15px; height: 15px; }
 
 /* Память и напоминание о резервной копии */
-.warn-txt { color: var(--warn) !important; font-weight: 600; }
+.warn-dot { display: block; width: 10px; height: 10px; border-radius: 50%; background: var(--warn); }
 .storage-box { background: var(--fill); border-radius: 18px; padding: 12px 14px; margin-top: 6px; }
 .st-row-stat { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 13.5px; color: var(--muted); }
 .st-row-stat b { color: var(--text); font-variant-numeric: tabular-nums; }
