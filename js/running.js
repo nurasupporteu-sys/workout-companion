@@ -57,7 +57,7 @@ export function render(el) {
       <div data-weeks>${weeksHtml(runs)}</div>
     </section>`;
   segPill(root);
-  root.querySelector('[data-add-run]').addEventListener('click', openForm);
+  root.querySelector('[data-add-run]').addEventListener('click', () => openForm());
   root.querySelectorAll('[data-prog]').forEach((b) => b.addEventListener('click', () => showProgress(b.dataset.prog)));
   const chips = root.querySelector('[data-rfilter]');
   chips && chips.addEventListener('click', (ev) => {
@@ -74,20 +74,40 @@ export function render(el) {
 }
 
 // ---------- Форма записи ----------
-function defaults(t) {
+function defaults(t, orig = null) {
+  if (orig && tOf(orig) === t) {
+    const d = TYPES[t];
+    if (d.interval) {
+      return {
+        speed: speedOf(orig) ? r1(speedOf(orig)) : '', reps: orig.reps || d.reps, done: orig.done ?? orig.reps ?? d.reps,
+        segM: orig.segM || d.segM, rest: orig.restSec ?? d.rest, incline: orig.incline || '',
+        date: orig.date, note: orig.note || '', feel: orig.feel || null,
+      };
+    }
+    return {
+      place: placeOf(orig), speed: orig.speed || '', time: orig.timeSec ? fmtDuration(orig.timeSec) : '',
+      dist: orig.distKm || '', incline: orig.incline || '',
+      date: orig.date, note: orig.note || '', feel: orig.feel || null,
+    };
+  }
   const last = lastOf(t);
   const d = TYPES[t];
   if (d.interval) {
     return {
-      speed: last ? last.speed : '', reps: last ? last.reps : d.reps, segM: last ? last.segM : d.segM,
+      speed: last ? last.speed : '', reps: last ? last.reps : d.reps, done: last ? last.reps : d.reps, segM: last ? last.segM : d.segM,
       rest: last ? last.restSec : d.rest, incline: last && last.incline ? last.incline : '',
+      date: orig ? orig.date : todayKey(), note: orig ? orig.note || '' : '', feel: orig ? orig.feel || null : null,
     };
   }
-  return { place: last ? placeOf(last) : 'tm', speed: last && last.speed ? last.speed : '', time: last ? Math.round(last.timeSec / 60) : 20, incline: last && last.incline ? last.incline : '' };
+  return {
+    place: last ? placeOf(last) : 'tm', speed: last && last.speed ? last.speed : '', time: last ? Math.round(last.timeSec / 60) : 20, dist: '',
+    incline: last && last.incline ? last.incline : '',
+    date: orig ? orig.date : todayKey(), note: orig ? orig.note || '' : '', feel: orig ? orig.feel || null : null,
+  };
 }
 
-function formHtml() {
-  const d = defaults(type), T = TYPES[type];
+function formHtml(orig = null) {
+  const d = defaults(type, orig), T = TYPES[type];
   const typeSeg = `<div class="seg" data-type>${Object.entries(TYPES).map(([k, v]) => `<button data-t="${k}" class="${k === type ? 'on' : ''}">${v.name}</button>`).join('')}</div>`;
   const stepper = (key, val, label, step, unit) => `
     <div class="stepper" data-step="${key}" data-by="${step}">
@@ -104,7 +124,7 @@ function formHtml() {
       <div class="calc-out run-out" data-out>—</div>
       <div class="grid2">
         ${stepper('reps', d.reps, 'Отрезков', 1, '')}
-        ${stepper('done', d.reps, 'Выполнено', 1, '')}
+        ${stepper('done', d.done ?? d.reps, 'Выполнено', 1, '')}
       </div>
       <div class="grid3">
         <label class="field"><span>Отрезок, м</span><input data-v="segM" inputmode="numeric" value="${d.segM}"></label>
@@ -122,10 +142,10 @@ function formHtml() {
   return `
     ${typeSeg}
     <div class="run-body" data-body>${body}
-      <div class="feel" data-feel><span class="st-label">Как далось</span><div class="chips">${FEEL.map(([k, n]) => `<button class="chip" data-fv="${k}">${n}</button>`).join('')}</div></div>
+      <div class="feel" data-feel><span class="st-label">Как далось</span><div class="chips">${FEEL.map(([k, n]) => `<button class="chip${d.feel === k ? ' on' : ''}" data-fv="${k}">${n}</button>`).join('')}</div></div>
       <div class="grid2">
-        <label class="field"><span>Дата</span><input type="date" data-v="date" value="${todayKey()}"></label>
-        <label class="field"><span>Заметка</span><input data-v="note" placeholder="самочувствие…"></label>
+        <label class="field"><span>Дата</span><input type="date" data-v="date" value="${d.date || todayKey()}"></label>
+        <label class="field"><span>Заметка</span><input data-v="note" value="${esc(d.note || '')}" placeholder="самочувствие…"></label>
       </div>
       <button class="btn primary block" data-save>Сохранить</button>
     </div>`;
@@ -136,29 +156,30 @@ function crossBody(place, d = defaults('cross')) {
   if (place === 'tm') {
     return `<div class="grid2">
         <label class="field big"><span>Скорость, км/ч</span><input data-v="speed" inputmode="decimal" value="${esc(dec(d.speed))}" placeholder="11"></label>
-        <label class="field big"><span>Время (мин или мм:сс)</span><input data-v="time" data-colon inputmode="decimal" value="${d.time || ''}" placeholder="20"></label>
+        <label class="field big"><span>Время (мин или мм:сс)</span><input data-v="time" data-colon inputmode="decimal" value="${esc(String(d.time || ''))}" placeholder="20"></label>
       </div>
       <label class="field"><span>Наклон, %</span><input data-v="incline" inputmode="decimal" value="${esc(dec(d.incline))}" placeholder="—"></label>
       <div class="calc-out run-out" data-out>—</div>`;
   }
   return `<div class="grid2">
-      <label class="field big"><span>Время (мин или мм:сс)</span><input data-v="time" data-colon inputmode="decimal" placeholder="20 или 20:30"></label>
-      <label class="field big"><span>Дистанция, км</span><input data-v="dist" inputmode="decimal" placeholder="${dec(3.5)}"></label>
+      <label class="field big"><span>Время (мин или мм:сс)</span><input data-v="time" data-colon inputmode="decimal" value="${esc(String(d.time || ''))}" placeholder="20 или 20:30"></label>
+      <label class="field big"><span>Дистанция, км</span><input data-v="dist" inputmode="decimal" value="${esc(dec(d.dist ?? ''))}" placeholder="${dec(3.5)}"></label>
     </div>
     <div class="calc-out run-out" data-out>—</div>`;
 }
 
-// Запись тренировки — шторка снизу, как добавление еды
-function openForm() {
-  const sh = sheet(`<h2>Записать тренировку</h2><div class="run-form" data-form>${formHtml()}</div>`, { tall: true });
+// Запись и редактирование тренировки — шторка снизу
+function openForm(orig = null) {
+  if (orig) type = tOf(orig);
+  const sh = sheet(`<h2>${orig ? 'Изменить тренировку' : 'Записать тренировку'}</h2><div class="run-form" data-form>${formHtml(orig)}</div>`, { tall: true });
   const form = sh.el.querySelector('[data-form]');
-  bindForm(form, () => { sh.close(); render(); });
+  bindForm(form, () => { sh.close(); render(); }, orig);
   requestAnimationFrame(() => segPill(form));
 }
 
-function bindForm(form, done) {
+function bindForm(form, done, orig = null) {
   const v = (k) => { const i = form.querySelector(`[data-v="${k}"]`); return i ? i.value : ''; };
-  let feel = null;
+  let feel = orig ? orig.feel || null : null;
 
   // Что получится: темп, время отрезка, дистанция
   const compute = () => {
@@ -200,7 +221,8 @@ function bindForm(form, done) {
   };
 
   const bindBody = () => {
-    feel = null;
+    const activeFeel = form.querySelector('[data-fv].on');
+    feel = activeFeel ? activeFeel.dataset.fv : null;
     segPill(form);
     const bodyEl = form.querySelector('[data-body]');
     // Степперы: −/+ и связь «Отрезков» → «Выполнено»
@@ -247,14 +269,20 @@ function bindForm(form, done) {
       if (!r) return toast(TYPES[type].interval ? 'Укажите скорость, число отрезков и длину отрезка' : 'Заполните время и ' + (form.querySelector('[data-place] .on')?.dataset.p === 'tm' ? 'скорость' : 'дистанцию'));
       if (r.paceSec < 100 || r.paceSec > 1200) return toast('Проверьте цифры: темп выходит ' + fmtPace(r.paceSec) + ' мин/км');
       const prevBest = bestSpeed(gOf(r));
-      const run = { id: uid(), date: v('date') || todayKey(), ...r, distKm: Math.round(r.distKm * 100) / 100, timeSec: Math.round(r.timeSec), feel: feel || undefined, note: v('note').trim() };
+      const run = { id: orig ? orig.id : uid(), date: v('date') || todayKey(), ...r, distKm: Math.round(r.distKm * 100) / 100, timeSec: Math.round(r.timeSec), feel: feel || undefined, note: v('note').trim() };
       delete run.segSec;
       if (!run.incline) delete run.incline;
-      state.runs.push(run);
-      save();
-      vibrate(20);
-      const rec = prevBest && complete(run) && speedOf(run) > prevBest + 0.001;
-      toast(rec ? `🏆 Рекорд скорости: ${kmh(speedOf(run))}` : 'Тренировка сохранена', rec ? 3000 : 1800);
+      if (!run.feel) delete run.feel;
+      if (orig) {
+        const idx = state.runs.findIndex((x) => x.id === orig.id);
+        if (idx >= 0) state.runs[idx] = run;
+        save(); vibrate(15); toast('Сохранено');
+      } else {
+        state.runs.push(run);
+        save(); vibrate(20);
+        const rec = prevBest && complete(run) && speedOf(run) > prevBest + 0.001;
+        toast(rec ? `🏆 Рекорд скорости: ${kmh(speedOf(run))}` : 'Тренировка сохранена', rec ? 3000 : 1800);
+      }
       done();
     };
     upd();
@@ -267,7 +295,7 @@ function bindForm(form, done) {
     form.querySelectorAll('[data-type] button').forEach((x) => x.classList.toggle('on', x === b));
     // перерисовываем только тело формы, переключатель с «таблеткой» остаётся
     const tmp = document.createElement('div');
-    tmp.innerHTML = formHtml();
+    tmp.innerHTML = formHtml(orig);
     form.querySelector('[data-body]').replaceWith(tmp.querySelector('[data-body]'));
     form.querySelector('[data-body]').classList.add('home-in');
     bindBody();
@@ -440,7 +468,9 @@ function showRun(id) {
   ];
   const s = sheet(`<h2>${esc(title(r))}</h2>
     ${rows.map(([k, val]) => `<div class="hist-ex"><b>${k}</b><span>${val}</span></div>`).join('')}
+    <button class="btn ghost block" data-edit>${icon('edit')} Изменить</button>
     <button class="btn danger-text block" data-del>Удалить</button>`);
+  s.el.querySelector('[data-edit]').addEventListener('click', () => { s.close(); openForm(r); });
   s.el.querySelector('[data-del]').addEventListener('click', async () => {
     if (!(await confirmSheet('Удалить эту тренировку?'))) return;
     state.runs = state.runs.filter((x) => x.id !== id); save(); s.close(); render();

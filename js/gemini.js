@@ -12,6 +12,20 @@ export function hasKey() {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const WAIT = [1500, 4000, 8000];
 
+function apiError(res, data) {
+  const msg = data?.error?.message || res.statusText || '';
+  if (res.status === 400 && /API key/i.test(msg)) return new Error('Ключ Gemini не подходит. Проверьте его в настройках.');
+  const daily = res.status === 429 && /per ?day|daily|PerDay/i.test(msg);
+  const transient = res.status >= 500 || (res.status === 429 && !daily);
+  let text = 'Gemini: ' + msg;
+  if (daily) text = 'Дневной лимит бесплатного Gemini исчерпан — завтра снова заработает (или выберите другую модель в настройках).';
+  else if (res.status === 429) text = 'Слишком много запросов к Gemini подряд — подождите минуту.';
+  else if (res.status === 503) text = 'Gemini сейчас перегружен — попробуйте через минуту.';
+  else if (res.status >= 500) text = `Сбой на стороне Gemini (${res.status}) — попробуйте ещё раз.`;
+  const hint = +((msg.match(/retry in ([\d.]+)s/i) || [])[1] || 0) * 1000;
+  return Object.assign(new Error(text), { status: res.status, transient, hint });
+}
+
 // Запрос к Gemini с повторами: перегрузка (5xx), лимит в минуту (429), обрыв связи и зависание
 // — частые временные сбои, после короткой паузы запрос обычно проходит.
 async function call(path, body, retries = 3) {
@@ -36,22 +50,97 @@ async function call(path, body, retries = 3) {
     clearTimeout(timer);
     const data = await res.json().catch(() => ({}));
     if (res.ok) return data;
-    const msg = data?.error?.message || res.statusText || '';
-    if (res.status === 400 && /API key/i.test(msg)) throw new Error('Ключ Gemini не подходит. Проверьте его в настройках.');
-    const daily = res.status === 429 && /per ?day|daily|PerDay/i.test(msg);
-    const transient = res.status >= 500 || (res.status === 429 && !daily);
-    if (transient && attempt < retries) {
-      // Gemini иногда сам говорит, сколько подождать: «retry in 12.3s»
-      const hint = +((msg.match(/retry in ([\d.]+)s/i) || [])[1] || 0) * 1000;
-      await sleep(Math.min(hint || WAIT[attempt] || WAIT[WAIT.length - 1], 20000));
+    const err = apiError(res, data);
+    if (err.transient && attempt < retries) {
+      await sleep(Math.min(err.hint || WAIT[attempt] || WAIT[WAIT.length - 1], 20000));
       continue;
     }
-    let text = 'Gemini: ' + msg;
-    if (daily) text = 'Дневной лимит бесплатного Gemini исчерпан — завтра снова заработает (или выберите другую модель в настройках).';
-    else if (res.status === 429) text = 'Слишком много запросов к Gemini подряд — подождите минуту.';
-    else if (res.status === 503) text = 'Gemini сейчас перегружен — попробуйте через минуту.';
-    else if (res.status >= 500) text = `Сбой на стороне Gemini (${res.status}) — попробуйте ещё раз.`;
-    throw Object.assign(new Error(text), { status: res.status, transient });
+    throw err;
+  }
+}
+
+// Потоковый запрос (SSE): текст приходит по частям и сразу отображается в чате
+async function callStream(path, body, onText, retries = 3) {
+  const key = state.settings.geminiKey;
+  if (!key) throw new Error('Добавьте ключ Gemini API в разделе «Ещё» → «Настройки»');
+  for (let attempt = 0; ; attempt++) {
+    let res;
+    const ctl = new AbortController();
+    let timer = setTimeout(() => ctl.abort(), 90000);
+    const bump = () => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 90000); };
+    try {
+      res = await fetch(BASE + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify(body),
+        signal: ctl.signal,
+      });
+    } catch (e) {
+      clearTimeout(timer);
+      if (attempt < retries) { await sleep(WAIT[attempt] || WAIT[WAIT.length - 1]); continue; }
+      throw Object.assign(new Error(e && e.name === 'AbortError' ? 'Gemini долго не отвечает, попробуйте ещё раз' : 'Нет связи с Gemini — проверьте интернет'), { transient: true });
+    }
+    if (!res.ok) {
+      clearTimeout(timer);
+      const data = await res.json().catch(() => ({}));
+      const err = apiError(res, data);
+      if (err.transient && attempt < retries) {
+        await sleep(Math.min(err.hint || WAIT[attempt] || WAIT[WAIT.length - 1], 20000));
+        continue;
+      }
+      throw err;
+    }
+    if (!res.body || !res.body.getReader) {
+      clearTimeout(timer);
+      const data = await res.json().catch(() => ({}));
+      const content = data?.candidates?.[0]?.content;
+      const reason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason || '';
+      return { content, reason, blocked: !!data?.promptFeedback?.blockReason };
+    }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder('utf-8');
+    let buf = '', visible = '', reason = '', blocked = false;
+    const parts = [];
+    const feed = (chunk) => {
+      if (chunk?.promptFeedback?.blockReason) { reason = chunk.promptFeedback.blockReason; blocked = true; }
+      const cand = chunk?.candidates?.[0];
+      if (cand?.finishReason) reason = cand.finishReason;
+      for (const p of cand?.content?.parts || []) {
+        const last = parts[parts.length - 1];
+        if (p.text !== undefined && !p.functionCall && !p.thoughtSignature && last && last.text !== undefined && !last.functionCall && !last.thoughtSignature && !!last.thought === !!p.thought) {
+          last.text += p.text;
+        } else {
+          parts.push({ ...p });
+        }
+        if (p.text && !p.thought) { visible += p.text; onText(visible); }
+      }
+    };
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bump();
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split('\n');
+        buf = lines.pop() || '';
+        for (const raw of lines) {
+          const line = raw.trim();
+          if (!line.startsWith('data:')) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === '[DONE]') continue;
+          try { feed(JSON.parse(payload)); } catch {}
+        }
+      }
+      if (buf.trim().startsWith('data:')) {
+        try { feed(JSON.parse(buf.trim().slice(5).trim())); } catch {}
+      }
+      clearTimeout(timer);
+      return { content: parts.length ? { role: 'model', parts } : null, reason, blocked };
+    } catch (e) {
+      clearTimeout(timer);
+      if (!visible && !parts.length && attempt < retries) { await sleep(WAIT[attempt] || WAIT[WAIT.length - 1]); continue; }
+      throw Object.assign(new Error(e && e.name === 'AbortError' ? 'Gemini долго не отвечает, попробуйте ещё раз' : 'Нет связи с Gemini — проверьте интернет'), { transient: !visible });
+    }
   }
 }
 
@@ -134,8 +223,8 @@ function textOf(data) {
   return t;
 }
 
-// Сырой запрос с инструментами (function calling) — возвращает content первого кандидата
-export async function generateWithTools({ system, contents, tools, temperature }) {
+// Сырой запрос с инструментами (function calling) — при наличии onText стримит текст по мере генерации
+export async function generateWithTools({ system, contents, tools, temperature, onText }) {
   const body = {
     contents,
     tools: [{ functionDeclarations: tools }],
@@ -146,11 +235,18 @@ export async function generateWithTools({ system, contents, tools, temperature }
   // Иногда модель возвращает пустой ответ или «сломанный» вызов инструмента — тогда спрашиваем ещё раз
   let reason = '';
   for (let i = 0; i < 2; i++) {
-    const data = await withModel((m) => call(`/models/${m}:generateContent`, body));
-    const content = data?.candidates?.[0]?.content;
-    if (content && content.parts && content.parts.length) return content;
-    reason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason || '';
-    if (data?.promptFeedback?.blockReason || reason === 'SAFETY') break;
+    if (onText) {
+      const r = await withModel((m) => callStream(`/models/${m}:streamGenerateContent?alt=sse`, body, onText));
+      if (r.content && r.content.parts && r.content.parts.length) return r.content;
+      reason = r.reason;
+      if (r.blocked || reason === 'SAFETY') break;
+    } else {
+      const data = await withModel((m) => call(`/models/${m}:generateContent`, body));
+      const content = data?.candidates?.[0]?.content;
+      if (content && content.parts && content.parts.length) return content;
+      reason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason || '';
+      if (data?.promptFeedback?.blockReason || reason === 'SAFETY') break;
+    }
   }
   throw new Error('Gemini не дал ответа' + (reason ? ` (${reason})` : '') + ' — попробуйте переформулировать');
 }

@@ -15,8 +15,30 @@ import * as Voice from './voice.js';
 
 let root = null;
 let busy = null;             // id чата, в котором тренер сейчас печатает
+let streamText = '';         // текст, который прямо сейчас допечатывается в активном ответе
 let pending = [];            // вложения к следующему сообщению: { kind, label, thumb, parts } или { loading: true }
 const mediaParts = new Map(); // ts сообщения -> части с файлами (только в памяти, до перезапуска)
+const thumbCache = new Map(); // 'ts:i' -> data URL миниатюры из IndexedDB
+let thumbsMigrated = false;
+
+// Переносим старые base64-превью из localStorage в IndexedDB, чтобы не забивать 5 МБ лимит Safari
+function migrateThumbs() {
+  if (thumbsMigrated) return;
+  thumbsMigrated = true;
+  const jobs = [];
+  for (const c of state.chats || []) {
+    for (const m of c.msgs || []) {
+      (m.media || []).forEach((a, i) => {
+        if (!a.thumb) return;
+        const key = `${m.ts}:${i}`;
+        const dataUrl = a.thumb;
+        thumbCache.set(key, dataUrl);
+        jobs.push(MediaStore.put('t:' + key, dataUrl).then(() => { a.hasThumb = true; delete a.thumb; }).catch(() => {}));
+      });
+    }
+  }
+  if (jobs.length) Promise.all(jobs).then(() => save());
+}
 
 // ---------- Чаты ----------
 // Старый единый чат переносим в первый чат списка
@@ -190,6 +212,10 @@ function scrollChatEnd() {
   if (document.body.classList.contains('kb-open')) root.scrollTop = root.scrollHeight;
   else window.scrollTo(0, document.body.scrollHeight);
 }
+function nearBottom() {
+  if (document.body.classList.contains('kb-open')) return root.scrollHeight - root.scrollTop - root.clientHeight < 140;
+  return document.documentElement.scrollHeight - window.scrollY - window.innerHeight < 140;
+}
 
 // После первого ответа тренер сам придумывает короткое название чата (в фоне, не мешая переписке)
 async function nameChat(chat) {
@@ -229,6 +255,7 @@ function newChat() {
 // Текущий чат (создаётся, если чатов ещё нет)
 function cur() {
   migrate();
+  migrateThumbs();
   return state.chats.find((c) => c.id === state.chatId) || state.chats[0] || newChat();
 }
 function openChat(id) {
@@ -238,7 +265,12 @@ function openChat(id) {
 function deleteMedia(c) {
   for (const m of c.msgs) {
     mediaParts.delete(m.ts);
-    (m.media || []).forEach((_, i) => MediaStore.del(`${m.ts}:${i}`).catch(() => {}));
+    (m.media || []).forEach((_, i) => {
+      const k = `${m.ts}:${i}`;
+      thumbCache.delete(k);
+      MediaStore.del(k).catch(() => {});
+      MediaStore.del('t:' + k).catch(() => {});
+    });
   }
 }
 async function deleteChat(id) {
@@ -345,23 +377,49 @@ function chatMenu() {
   });
 }
 
-// Мини-markdown: **жирный**, списки, заголовки, переносы строк
+// Мини-markdown: **жирный**, *курсив*, `код`, списки, заголовки, таблицы
+function inlineMd(s) {
+  return s
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/(^|[^*])\*(?!\s)(.+?)\*/g, '$1<i>$2</i>');
+}
+function splitCells(line) {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => inlineMd(c.trim()));
+}
 function md(text) {
   const lines = esc(text).split('\n');
   let html = '', inList = false;
-  for (let line of lines) {
-    line = line.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*(?!\s)(.+?)\*/g, '$1<i>$2</i>');
+  const closeList = () => { if (inList) { html += '</ul>'; inList = false; } };
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    // Таблица Markdown: строка с | + строка-разделитель | --- | --- |
+    if (raw.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) {
+      closeList();
+      const head = splitCells(raw);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) {
+        rows.push(splitCells(lines[i]));
+        i++;
+      }
+      i--;
+      html += `<div class="md-table"><table><thead><tr>${head.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${head.map((_, j) => `<td>${r[j] || ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+      continue;
+    }
+    const line = inlineMd(raw);
     const li = line.match(/^\s*(?:[-*•]|\d+\.)\s+(.*)/);
     if (li) {
       if (!inList) { html += '<ul>'; inList = true; }
       html += `<li>${li[1]}</li>`;
       continue;
     }
-    if (inList) { html += '</ul>'; inList = false; }
+    closeList();
     const h = line.match(/^#{1,4}\s+(.*)/);
     html += h ? `<p><b>${h[1]}</b></p>` : line.trim() ? `<p>${line}</p>` : '';
   }
-  return html + (inList ? '</ul>' : '');
+  closeList();
+  return html;
 }
 
 function contextText() {
@@ -521,8 +579,8 @@ export function render(el, switched) {
         <p class="muted">Спросите про технику, программу или питание. Например:</p>
         ${['Как правильно делать румынскую тягу?', 'Чем добрать 150 г белка за день?', 'Почему не растёт жим лёжа?'].map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}
       </div>`}
-      ${msgs.map((m) => `<div class="msg ${m.role}">${mediaHtml(m)}${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : md(m.text)}${actionsHtml(m, msgs)}</div>`).join('')}
-      ${typing ? '<div class="msg model typing"><span></span><span></span><span></span></div>' : ''}
+      ${msgs.map((m, idx) => `<div class="msg ${m.role}">${mediaHtml(m)}${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : md(m.text)}${actionsHtml(m, msgs)}${msgFootHtml(m, idx === msgs.length - 1, typing)}</div>`).join('')}
+      ${typing ? (streamText ? `<div class="msg model streaming" data-stream>${md(streamText)}</div>` : '<div class="msg model typing" data-stream><span></span><span></span><span></span></div>') : ''}
     </div>`;
   const composerHtml = `
     <div class="composer">
@@ -551,8 +609,14 @@ export function render(el, switched) {
   const mn = root.querySelector('[data-menu]');
   mn && mn.addEventListener('click', chatMenu);
   drawPending();
+  loadThumbs();
   root.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => view(b.dataset.view)));
   root.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => send(b.dataset.q)));
+  root.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
+    const m = cur().msgs.find((x) => String(x.ts) === b.dataset.copy);
+    if (m) copyText(m.text);
+  }));
+  root.querySelectorAll('[data-retry]').forEach((b) => b.addEventListener('click', () => retryLast(b.dataset.retry)));
   root.querySelectorAll('[data-undo]').forEach((b) => b.addEventListener('click', async () => {
     const m = cur().msgs.find((x) => String(x.ts) === b.dataset.undo);
     if (!m || !(await confirmSheet('Отменить все изменения из этого ответа?', 'Отменить изменения'))) return;
@@ -565,9 +629,47 @@ export function render(el, switched) {
 
 function mediaHtml(m) {
   if (!m.media || !m.media.length) return '';
-  return `<div class="msg-media">${m.media.map((a, i) => `<button class="thumb ${a.kind}${a.thumb ? '' : ' file'}" data-view="${m.ts}:${i}" aria-label="Открыть ${esc(a.label)}">${a.thumb
-    ? `<img src="${a.thumb}" alt="">`
-    : `${icon('doc')}<small>${esc(a.label)}</small>`}</button>`).join('')}</div>`;
+  return `<div class="msg-media">${m.media.map((a, i) => {
+    const key = `${m.ts}:${i}`;
+    const src = a.thumb || thumbCache.get(key) || '';
+    const inner = src ? `<img src="${src}" alt="">`
+      : a.hasThumb ? `<img data-thumb="${key}" alt="">`
+      : `${icon('doc')}<small>${esc(a.label)}</small>`;
+    return `<button class="thumb ${a.kind}${src || a.hasThumb ? '' : ' file'}" data-view="${key}" aria-label="Открыть ${esc(a.label)}">${inner}</button>`;
+  }).join('')}</div>`;
+}
+
+function loadThumbs() {
+  if (!root) return;
+  root.querySelectorAll('img[data-thumb]').forEach((img) => {
+    const key = img.dataset.thumb;
+    MediaStore.get('t:' + key).then((src) => {
+      if (!src) return;
+      thumbCache.set(key, src);
+      if (img.isConnected) img.src = src;
+    }).catch(() => {});
+  });
+}
+
+function msgFootHtml(m, isLast, typing) {
+  if (m.role !== 'model') return '';
+  return `<div class="msg-foot">
+    <button class="mf-btn" data-copy="${m.ts}" aria-label="Скопировать">${icon('copy')}</button>
+    ${isLast && !typing ? `<button class="mf-btn" data-retry="${m.ts}" aria-label="Повторить">${icon('refresh')}</button>` : ''}
+  </div>`;
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch {}
+    ta.remove();
+  }
+  toast('Скопировано', 1600);
 }
 
 // Просмотр вложения: фото, видео или PDF из IndexedDB
@@ -627,8 +729,27 @@ function actionsHtml(m, msgs) {
     ${m.undone ? '<p class="undone">Изменения отменены</p>' : last && Agent.canUndo(m.ts) ? `<button class="undo" data-undo="${m.ts}">${icon('undo')} Отменить</button>` : ''}</div>`;
 }
 
+// Обновляет «живой» пузырь ответа во время стриминга без полной перерисовки чата
+function updateStream(chat, text) {
+  streamText = text;
+  if (!root || !root.isConnected || cur() !== chat) return;
+  const el = root.querySelector('[data-stream]');
+  if (!el) return;
+  const stick = nearBottom();
+  if (text) {
+    el.classList.remove('typing');
+    el.classList.add('streaming');
+    el.innerHTML = md(text);
+  } else {
+    el.classList.remove('streaming');
+    el.classList.add('typing');
+    el.innerHTML = '<span></span><span></span><span></span>';
+  }
+  if (stick) scrollChatEnd();
+}
+
 // Диалог с Gemini: модель может вызывать функции приложения, мы их выполняем и возвращаем результат
-async function ask(history, contextText) {
+async function ask(history, contextText, onDelta) {
   const contents = history.slice(-30).map((m) => {
     const parts = [];
     if (mediaParts.has(m.ts)) parts.push(...mediaParts.get(m.ts));
@@ -643,13 +764,18 @@ async function ask(history, contextText) {
   let snapped = false;
   try {
     for (let step = 0; step < 8; step++) {
-      const content = await G.generateWithTools({ system: Agent.systemPrompt(contextText), contents, tools: Agent.TOOLS, temperature: 0.4 });
+      onDelta && onDelta('');
+      const content = await G.generateWithTools({
+        system: Agent.systemPrompt(contextText), contents, tools: Agent.TOOLS, temperature: 0.4,
+        onText: onDelta,
+      });
       contents.push(content); // ответ модели целиком, вместе с подписями мыслей
       const calls = content.parts.filter((p) => p.functionCall);
       if (!calls.length) {
         const text = content.parts.filter((p) => p.text && !p.thought).map((p) => p.text).join('').trim();
         return { text: text || (actions.length ? 'Готово.' : '…'), actions, tag };
       }
+      onDelta && onDelta('');
       const responses = [];
       for (const { functionCall: fc } of calls) {
         if (Agent.isMutating(fc.name) && !snapped) { Agent.snapshot(tag); snapped = true; }
@@ -666,6 +792,28 @@ async function ask(history, contextText) {
   }
 }
 
+async function retryLast(tsStr) {
+  if (busy) return toast(busy === cur().id ? 'Тренер ещё отвечает' : 'Тренер отвечает в другом чате — подождите');
+  if (!G.hasKey()) return toast('Добавьте ключ Gemini в «Ещё» → «Настройки»', 3500);
+  const chat = cur();
+  const prev = chat.msgs[chat.msgs.length - 1];
+  if (!prev || prev.role !== 'model' || String(prev.ts) !== String(tsStr)) return;
+  if (prev.actions && prev.actions.length && !prev.undone) return toast('Сначала отмените изменения этого ответа', 3000);
+  chat.msgs.pop();
+  busy = chat.id; streamText = ''; save(); render();
+  try {
+    const r = await ask(chat.msgs, state.settings.shareContext ? contextText() : '', (txt) => updateStream(chat, txt));
+    chat.msgs.push({ role: 'model', text: r.text, ts: r.tag, actions: r.actions.length ? r.actions : undefined });
+    chat.ts = Date.now();
+    if (r.actions.length) Agent.markAfter(r.tag);
+  } catch (e) {
+    chat.msgs.push(prev);
+    toast(e.message, 4000);
+  }
+  busy = null; streamText = ''; save();
+  if (root.isConnected) render();
+}
+
 async function send(text) {
   text = (text || '').trim();
   if (busy) return toast(busy === cur().id ? 'Тренер ещё отвечает' : 'Тренер отвечает в другом чате — подождите');
@@ -678,9 +826,10 @@ async function send(text) {
   const chat = cur();              // ответ придёт в этот чат, даже если вы переключитесь
   const ts = Date.now();
   if (files.length) mediaParts.set(ts, files.flatMap((f) => f.parts));
+  files.forEach((f, i) => { if (f.thumb) thumbCache.set(`${ts}:${i}`, f.thumb); });
   chat.msgs.push({
     role: 'user', text: text || 'Посмотри вложение.', ts,
-    media: files.length ? files.map((f) => ({ kind: f.kind, label: f.label, thumb: f.thumb })) : undefined,
+    media: files.length ? files.map((f) => ({ kind: f.kind, label: f.label, hasThumb: !!f.thumb })) : undefined,
   });
   if (!chat.named && chat.msgs.filter((m) => m.role === 'user').length === 1) chat.title = autoTitle(text || (files[0] && files[0].label));
   chat.ts = ts;
@@ -689,33 +838,38 @@ async function send(text) {
   if (inp) { inp.value = ''; inp.style.height = 'auto'; }
   if (proxy) { proxy.value = ''; proxyBase = ''; }
   if (Voice.active()) Voice.cancel();
-  busy = chat.id; save(); render(); syncComposer();
-  // Сохраняем оригиналы сразу, чтобы их можно было пересмотреть
+  busy = chat.id; streamText = ''; save(); render(); syncComposer();
+  // Сохраняем оригиналы и превью в IndexedDB, чтобы localStorage не переполнялся
   const msg = chat.msgs[chat.msgs.length - 1];
   for (const [i, f] of files.entries()) {
+    if (f.thumb) MediaStore.put(`t:${ts}:${i}`, f.thumb).catch(() => {});
     if (!f.file) continue;
     try { await MediaStore.put(`${ts}:${i}`, f.file); msg.media[i].saved = true; }
     catch (e) { toast('Файл не сохранился на телефоне: ' + ((e && e.message) || 'нет места'), 4000); }
   }
   save();
   try {
-    const r = await ask(chat.msgs, state.settings.shareContext ? contextText() : '');
+    const r = await ask(chat.msgs, state.settings.shareContext ? contextText() : '', (txt) => updateStream(chat, txt));
     chat.msgs.push({ role: 'model', text: r.text, ts: r.tag, actions: r.actions.length ? r.actions : undefined });
     chat.ts = Date.now();
     if (r.actions.length) Agent.markAfter(r.tag);
   } catch (e) {
     chat.msgs.pop();
     mediaParts.delete(ts);
-    files.forEach((f, i) => MediaStore.del(`${ts}:${i}`).catch(() => {}));
+    files.forEach((f, i) => {
+      thumbCache.delete(`${ts}:${i}`);
+      MediaStore.del(`${ts}:${i}`).catch(() => {});
+      MediaStore.del(`t:${ts}:${i}`).catch(() => {});
+    });
     toast(e.message, 4000);
-    busy = null; save();
+    busy = null; streamText = ''; save();
     if (cur() === chat) {
       pending = files;                // вложения возвращаем, чтобы можно было отправить ещё раз
       if (root.isConnected) { render(); root.querySelector('[data-input]').value = text; syncComposer(); }
     } else if (root.isConnected) render();
     return;
   }
-  busy = null; save();
+  busy = null; streamText = ''; save();
   if (!chat.named && !chat.aiTitle) nameChat(chat);
   if (cur() !== chat) toast(`Тренер ответил в чате «${chat.title}»`, 3000);
   if (root.isConnected) render();

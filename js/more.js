@@ -2,10 +2,11 @@
 import { state, save, saveNow, exportData, importData } from './store.js';
 import { icon } from './icons.js';
 import * as G from './gemini.js';
+import * as MediaStore from './mediastore.js';
 import { pickFood, customFood, saveFood, calc, photoFlow } from './nutrition.js';
 import { applyTheme } from './theme.js';
 import { LANG } from './i18n.js';
-import { esc, todayKey, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast, segPill } from './util.js';
+import { esc, todayKey, prettyDate, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast, segPill } from './util.js';
 
 let root = null;
 
@@ -20,9 +21,19 @@ export function setWeight(kg, date) {
   save();
 }
 
+function backupBadge() {
+  const hasData = Object.keys(state.diary).length + state.workouts.length + state.runs.length >= 3;
+  if (!hasData) return '';
+  const last = state.settings.lastBackup || 0;
+  if (!last) return 'пора сохранить';
+  const days = Math.floor((Date.now() - last) / 864e5);
+  return days >= 14 ? `${days} дн. назад` : '';
+}
+
 export function render(el) {
   root = el || root;
   const lastW = latestWeight();
+  const bBadge = backupBadge();
   root.innerHTML = `
     <header class="top"><h1>Ещё</h1></header>
     <section class="card menu">
@@ -33,7 +44,7 @@ export function render(el) {
     </section>
     <section class="card menu">
       <button data-go="settings"><span class="mi" style="--c:#8e8e93"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.8"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"/><circle cx="12" cy="12" r="6"/></svg></span>Настройки<small>${G.hasKey() ? '' : 'нужен ключ Gemini'}</small></button>
-      <button data-go="backup"><span class="mi" style="--c:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 18.5a4 4 0 0 1-.6-7.95 5.5 5.5 0 0 1 10.6 1.45 3.3 3.3 0 0 1-.5 6.5z"/><path d="M12 16v-5M9.8 13l2.2-2.2 2.2 2.2"/></svg></span>Резервная копия<small></small></button>
+      <button data-go="backup"><span class="mi" style="--c:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 18.5a4 4 0 0 1-.6-7.95 5.5 5.5 0 0 1 10.6 1.45 3.3 3.3 0 0 1-.5 6.5z"/><path d="M12 16v-5M9.8 13l2.2-2.2 2.2 2.2"/></svg></span>Резервная копия<small class="${bBadge ? 'warn-txt' : ''}">${bBadge}</small></button>
     </section>
     <section class="card menu">
       <button data-go="mealphoto"><span class="mi" style="--c:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a2 2 0 0 1 2-2h1.6l1.4-2h6l1.4 2H18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.2"/><path d="M18.5 3.2v2.6M17.2 4.5h2.6" /></svg></span>Оценить фото еды<small>экспериментально</small></button>
@@ -308,21 +319,70 @@ function settings() {
   });
 }
 
-// ---------- Резервная копия ----------
+// ---------- Резервная копия и память ----------
+function fmtBytes(bytes) {
+  if (bytes >= 1024 * 1024) return `${fmt1(bytes / (1024 * 1024))} МБ`;
+  return `${Math.max(1, Math.round(bytes / 1024))} КБ`;
+}
+function lsBytes() {
+  let n = 0;
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); n += (k.length + (localStorage.getItem(k) || '').length) * 2; } } catch {}
+  return n;
+}
+function lastBackupText() {
+  const ts = state.settings.lastBackup;
+  return ts ? `Последняя копия: ${prettyDate(todayKey(new Date(ts)))}` : 'Копия ещё не сохранялась';
+}
+
 function backup() {
   const s = sheet(`<h2>Резервная копия</h2>
     <p class="muted">Все данные хранятся только в этом приложении на телефоне. Периодически сохраняйте копию в «Файлы» или iCloud Drive — пригодится при смене телефона. Ключ Gemini в копию не попадает.</p>
+    <p class="muted small" data-lastb>${lastBackupText()}</p>
     <button class="btn primary block" data-export>Сохранить копию</button>
-    <button class="btn ghost block" data-import>Восстановить из файла</button>`);
+    <button class="btn ghost block" data-import>Восстановить из файла</button>
+    <h3>Память на телефоне</h3>
+    <div class="storage-box" data-storage></div>`, { tall: true });
+
+  const drawStorage = async () => {
+    const box = s.el.querySelector('[data-storage]');
+    if (!box) return;
+    const ls = lsBytes();
+    const lsPct = Math.min(100, (ls / (5 * 1024 * 1024)) * 100);
+    let idb = { files: 0, fileBytes: 0, thumbBytes: 0 };
+    try { idb = await MediaStore.stats(); } catch {}
+    if (!box.isConnected) return;
+    box.innerHTML = `
+      <div class="st-row-stat"><span>Дневник, тренировки и чаты</span><b>${fmtBytes(ls)} / ~5 МБ</b></div>
+      <div class="bar"><i class="${lsPct > 80 ? 'over' : 'p'}" style="width:${lsPct}%"></i></div>
+      <div class="st-row-stat" style="margin-top:10px"><span>Файлы в чатах (${idb.files})</span><b>${idb.fileBytes ? fmtBytes(idb.fileBytes) : '0 КБ'}</b></div>
+      ${idb.files ? `<button class="btn ghost sm block" data-clear-media>Очистить файлы из чатов</button>` : ''}`;
+    const clr = box.querySelector('[data-clear-media]');
+    clr && clr.addEventListener('click', async () => {
+      if (!(await confirmSheet('Удалить оригиналы фото, видео и PDF из чатов? Текст переписки и превью останутся.', 'Очистить'))) return;
+      await MediaStore.clearOriginals();
+      for (const c of state.chats || []) for (const m of c.msgs || []) for (const a of m.media || []) a.saved = false;
+      save(); toast('Файлы очищены'); drawStorage();
+    });
+  };
+  drawStorage();
+
+  const markExported = () => {
+    state.settings.lastBackup = Date.now();
+    save(); render();
+    const lb = s.el.querySelector('[data-lastb]');
+    if (lb) lb.textContent = lastBackupText();
+  };
+
   s.el.querySelector('[data-export]').addEventListener('click', async () => {
     const name = `workout-companion-${todayKey()}.json`;
     const file = new File([exportData()], name, { type: 'application/json' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+      try { await navigator.share({ files: [file], title: name }); markExported(); return; } catch (e) { if (e.name === 'AbortError') return; }
     }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(file); a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    markExported();
   });
   s.el.querySelector('[data-import]').addEventListener('click', () => {
     const input = document.createElement('input');

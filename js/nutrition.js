@@ -146,9 +146,12 @@ export function render(el) {
       const sum = list.reduce((a, e) => a + e.kcal, 0);
       const mp = list.reduce((a, e) => a + e.p, 0), mf = list.reduce((a, e) => a + e.f, 0), mc = list.reduce((a, e) => a + e.c, 0);
       const folded = !!(state.settings.mealsFolded || {})[k];
+      const prev = !list.length ? (state.diary[shiftKey(day, -1)] || []).filter((e) => e.meal === k) : [];
+      const prevKcal = prev.reduce((a, e) => a + e.kcal, 0);
       return `<section class="card meal${folded ? ' folded' : ''}${list.length ? '' : ' empty'}" data-meal="${k}">
         <div class="meal-head"><button class="meal-fold" data-fold="${k}" aria-expanded="${!folded}"><h2>${label}</h2>${list.length ? `<span class="fold-chev">${icon('chevR')}</span>` : ''}</button><span class="muted meal-sum">${list.length ? `<b>${r0(sum)} ккал</b><small>Б: <b class="mp">${r0(mp)}</b> · Ж: <b class="mf">${r0(mf)}</b> · У: <b class="mc">${r0(mc)}</b></small>` : ''}</span>
           <button class="add-btn" data-add="${k}" aria-label="Добавить в ${label}">+</button></div>
+        ${prev.length ? `<button class="repeat-btn" data-repeat="${k}">${icon('undo')}<span class="rep-txt">Как вчера: <span data-notr>${esc(prev.map((e) => e.name).slice(0, 2).join(', '))}${prev.length > 2 ? ` +${prev.length - 2}` : ''}</span></span><b>${r0(prevKcal)} ккал</b></button>` : ''}
         <div class="meal-body"><div>
         ${list.map((e) => `<div class="swipe-row" data-sw="${e.id}"><button class="swipe-del" data-sdel tabindex="-1" aria-label="Удалить">${icon('trash')}</button><button class="entry sw-item" data-entry="${e.id}">
             <span class="entry-name">${esc(e.name)}${e.approx ? ' <em class="tag">≈</em>' : ''}
@@ -173,6 +176,9 @@ export function render(el) {
   root.querySelector('[data-streak]').addEventListener('click', openStreak);
   root.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
     openAdd(b.dataset.add);
+  }));
+  root.querySelectorAll('[data-repeat]').forEach((b) => b.addEventListener('click', () => {
+    repeatYesterday(b.dataset.repeat);
   }));
   // Свернуть/развернуть приём пищи (запоминается)
   root.querySelectorAll('[data-fold]').forEach((b) => b.addEventListener('click', () => {
@@ -216,6 +222,24 @@ function weekChart() {
 }
 
 // ---------- Запись: изменить / удалить ----------
+// Повтор вчерашнего приёма пищи в один тап (с возможностью отменить)
+function repeatYesterday(meal) {
+  const d = day, prev = (state.diary[shiftKey(d, -1)] || []).filter((e) => e.meal === meal);
+  if (!prev.length) return;
+  const copies = prev.map((e) => ({ ...e, id: uid(), t: Date.now() }));
+  const ids = new Set(copies.map((e) => e.id));
+  (state.diary[d] ||= []).push(...copies);
+  if (state.settings.mealsFolded && state.settings.mealsFolded[meal]) state.settings.mealsFolded[meal] = false;
+  vibrate(15); save(); render();
+  toast(`Добавлено в «${mealName(meal)}»: ${copies.length}`, 5000, {
+    action: 'Отменить',
+    onAction: () => {
+      state.diary[d] = (state.diary[d] || []).filter((x) => !ids.has(x.id));
+      save(); render();
+    },
+  });
+}
+
 // Свайп влево по еде: удаление с возможностью отменить
 function deleteEntry(id) {
   const d = day, list = state.diary[d] || [];

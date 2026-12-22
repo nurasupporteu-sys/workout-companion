@@ -28,6 +28,46 @@ function tx(mode, fn) {
 }
 
 // value: { data: ArrayBuffer, name, type } — именно байты: File из галереи iOS в IndexedDB сохраняется ненадёжно
+// превью (thumb) хранятся под ключом 't:' + key как data URL
 export const put = (key, value) => tx('readwrite', (s) => s.put(value, key));
 export const get = (key) => tx('readonly', (s) => s.get(key));
 export const del = (key) => tx('readwrite', (s) => s.delete(key));
+
+// Подсчёт размера файлов в IndexedDB: { files, fileBytes, thumbBytes }
+export function stats() {
+  return db().then((d) => new Promise((resolve, reject) => {
+    const out = { files: 0, fileBytes: 0, thumbBytes: 0 };
+    const t = d.transaction(STORE, 'readonly');
+    const req = t.objectStore(STORE).openCursor();
+    req.onsuccess = () => {
+      const c = req.result;
+      if (!c) return;
+      const k = String(c.key), v = c.value;
+      if (k.startsWith('t:')) {
+        out.thumbBytes += typeof v === 'string' ? v.length : 0;
+      } else {
+        out.files++;
+        out.fileBytes += v?.data?.byteLength || v?.blob?.size || 0;
+      }
+      c.continue();
+    };
+    t.oncomplete = () => resolve(out);
+    t.onerror = () => reject(t.error);
+  }));
+}
+
+// Удаляет оригиналы вложений, оставляя лёгкие миниатюры для истории чатов
+export function clearOriginals() {
+  return db().then((d) => new Promise((resolve, reject) => {
+    const t = d.transaction(STORE, 'readwrite');
+    const req = t.objectStore(STORE).openCursor();
+    req.onsuccess = () => {
+      const c = req.result;
+      if (!c) return;
+      if (!String(c.key).startsWith('t:')) c.delete();
+      c.continue();
+    };
+    t.oncomplete = () => resolve();
+    t.onerror = () => reject(t.error);
+  }));
+}
