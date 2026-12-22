@@ -468,7 +468,7 @@ function contextText() {
     `Цель: ${p.goal === 'gain' ? 'набор массы' : p.goal === 'loss' ? 'похудение' : 'поддержание'}. Пол ${p.sex === 'm' ? 'м' : 'ж'}, ${p.age} лет, рост ${p.height} см, вес ${lastW ? lastW.kg : p.weight} кг.`,
     `Норма: ${p.kcal} ккал, Б ${p.p} / Ж ${p.f} / У ${p.c} г.`,
     `Сегодня съедено: ${r0(t.kcal)} ккал, Б ${r0(t.p)} / Ж ${r0(t.f)} / У ${r0(t.c)}.`,
-    `Цель: ${Strength.weekGoal()} силовых в неделю.`,
+    `План силовых по дням недели: ${Strength.planSummary() || 'не задан'}.`,
     'Последние силовые:\n' + (Strength.contextSummary() || 'нет'),
     'Последние пробежки:\n' + (Running.contextSummary() || 'нет'),
   ].join('\n');

@@ -225,13 +225,6 @@ function shortName(name) {
   const cut = name.replace(/^(пн|вт|ср|чт|пт|сб|вс|день\s*\d+)\s*[—–:.-]\s*/i, '').replace(/^день\s+(?=\D)/i, '').trim();
   return cut || name;
 }
-// Цель: число дней в плане, без плана — число шаблонов. Своя цель действует, пока план не поменяли
-export function weekGoal() {
-  const c = state.settings, plan = planDays();
-  if (c.weekGoal && c.weekGoalFor == null) c.weekGoalFor = plan;
-  if (c.weekGoal && c.weekGoalFor === plan) return c.weekGoal;
-  return plan || Math.min(7, state.templates.length) || 3;
-}
 function weekDays() {
   const [y, m, d] = todayKey().split('-').map(Number), td = todayWd(), done = finished();
   return WD.map((_, i) => {
@@ -239,11 +232,12 @@ function weekDays() {
     return { i, num: date.getDate(), key, plan: planned(i), done: done.filter((w) => todayKey(new Date(w.start)) === key) };
   });
 }
-const doneThisWeek = () => weekDays().reduce((n, d) => n + d.done.length, 0);
-const goalSegs = (done, goal) => `<div class="wg-segs${done >= goal ? ' ok' : ''}">${Array.from({ length: goal }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('')}</div>`;
+const doneDays = (days) => days.filter((d) => d.done.length).length;
+// Для Тренера: какие тренировки по каким дням
+export const planSummary = () => WD.map((d, i) => [d, planned(i).map((t) => t.name)]).filter(([, p]) => p.length).map(([d, p]) => `${d} — ${p.join(' + ')}`).join('; ');
 
-function goalHtml() {
-  const goal = weekGoal(), done = doneThisWeek(), days = weekDays(), td = todayWd();
+function weekHtml() {
+  const days = weekDays(), td = todayWd(), goal = planDays(), done = doneDays(days);
   const cell = (d) => {
     const what = d.done.length ? d.done[0].name : d.plan.length ? d.plan[0].name : '';
     const n = d.done.length || d.plan.length;
@@ -254,7 +248,7 @@ function goalHtml() {
       <span class="wp-name" data-notr>${what ? esc(shortName(what)) + (n > 1 ? ` +${n - 1}` : '') : ''}</span></button>`;
   };
   return `<section class="card week-plan" data-week>
-      <button class="wg-head" data-goal aria-label="Изменить цель на неделю"><b>План недели</b><span class="wg-n${done >= goal ? ' ok' : ''}"><strong>${done}</strong> из ${goal}</span>${icon('chevR')}</button>
+      <div class="wg-head"><b>План недели</b>${goal ? `<span class="wg-n${done >= goal ? ' ok' : ''}"><strong>${done}</strong> из ${goal}</span>` : ''}</div>
       <div class="wp-days">${days.map(cell).join('')}</div>
       ${todayHtml(days, td)}
     </section>`;
@@ -275,13 +269,12 @@ function todayHtml(days, td) {
 function redrawWeek() {
   const card = root && root.querySelector('[data-week]');
   if (!card) return;
-  card.outerHTML = goalHtml();
+  card.outerHTML = weekHtml();
   bindWeek();
 }
 function bindWeek() {
   const card = root.querySelector('[data-week]');
   if (!card) return;
-  card.querySelector('[data-goal]').addEventListener('click', editGoal);
   card.querySelectorAll('[data-start]').forEach((b) => b.addEventListener('click', () => startWorkout(b.dataset.start)));
   card.querySelectorAll('[data-day-plan]').forEach((b) => b.addEventListener('click', () => editDay(+b.dataset.dayPlan)));
 }
@@ -315,33 +308,9 @@ function editDay(i) {
   };
   draw();
 }
-function editGoal() {
-  const s = sheet(`<h2>Цель на неделю</h2><div class="wg-sheet">
-    <div class="wg-step"><button class="st-btn" data-d="-1" aria-label="Меньше">−</button>
-      <div><strong data-n></strong><span data-u></span></div>
-      <button class="st-btn" data-d="1" aria-label="Больше">+</button></div>
-    <div data-segs></div>
-    <button class="btn primary block" data-close>Готово</button></div>`);
-  const draw = () => {
-    const n = weekGoal();
-    s.el.querySelector('[data-n]').textContent = n;
-    s.el.querySelector('[data-u]').textContent = plural(n, 'тренировка', 'тренировки', 'тренировок');
-    s.el.querySelector('[data-segs]').innerHTML = goalSegs(doneThisWeek(), n);
-    s.el.querySelector('[data-d="-1"]').disabled = n <= 1;
-    s.el.querySelector('[data-d="1"]').disabled = n >= 7;
-  };
-  s.el.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => {
-    state.settings.weekGoal = Math.max(1, Math.min(7, weekGoal() + +b.dataset.d));
-    state.settings.weekGoalFor = planDays();
-    save(); vibrate(8); draw();
-    redrawWeek();
-  }));
-  draw();
-}
-
 function listHtml() {
   return `
-    ${goalHtml()}
+    ${weekHtml()}
     <section class="card">
       <h2>Программа</h2>
       ${state.templates.length ? state.templates.map((t) => `
