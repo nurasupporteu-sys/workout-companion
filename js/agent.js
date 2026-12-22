@@ -2,12 +2,12 @@
 // читать дневник, записывать еду, раскладывать её по приёмам пищи, записывать бег и вес,
 // создавать шаблоны тренировок из программы, менять цели.
 import { state, save, saveNow } from './store.js';
-import { isEn } from './i18n.js';
+import { isEn, trName } from './i18n.js';
 import { MEALS, addEntryOn, foodById, searchFoods, saveFood, dayTotals } from './nutrition.js';
-import { setWeight } from './more.js';
+import { setWeight, latestWeight, GOAL_LIMITS } from './more.js';
 import { allExercises, exById } from './strength.js';
 import { MUSCLE_GROUPS } from './exercises.js';
-import { uid, todayKey, num, r0, r1, fmt1, parseDuration, parsePace, fmtDuration, fmtPace } from './util.js';
+import { uid, todayKey, parseKey, num, r0, r1, fmt1, parseDuration, parsePace, fmtDuration, fmtPace } from './util.js';
 
 const MEAL_KEYS = MEALS.map((m) => m[0]);
 const mealName = (k) => (MEALS.find((m) => m[0] === k) || [, k])[1];
@@ -150,7 +150,20 @@ export const TOOLS = [
 const READ_ONLY = new Set(['get_diary', 'search_foods', 'get_training']);
 export const isMutating = (name) => !READ_ONLY.has(name);
 
-const validDate = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : todayKey());
+const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '') && todayKey(parseKey(d)) === d;
+// Дата не указана — сегодня; указана неверно — ошибка вернётся модели, и она исправится
+function validDate(d) {
+  if (!d) return todayKey();
+  if (!isDate(d)) throw new Error(`неверная дата ${d}, нужен формат YYYY-MM-DD`);
+  return d;
+}
+const words = (s) => norm(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').sort().join(' ');
+// Упражнение из справочника — только при полном совпадении слов: «Планка боковая» — это не «Планка»
+function findExercise(name) {
+  const w = words(name);
+  return allExercises().find((e) => words(e.name) === w || (trName(e.name) && words(trName(e.name)) === w));
+}
+const LIMIT_G = 5000;
 const hhmm = (t) => (t ? new Date(t).toTimeString().slice(0, 5) : null);
 const per100 = (f) => ({ kcal: r0(f.kcal), p: r1(f.p), f: r1(f.f), c: r1(f.c) });
 const norm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').trim();
@@ -178,22 +191,23 @@ const HANDLERS = {
   },
 
   add_food_entries({ date, entries }) {
-    const d = validDate(date), actions = [], added = [];
+    const d = validDate(date), actions = [], added = [], errors = [];
     for (const it of entries || []) {
       const g = num(it.grams);
       const meal = MEAL_KEYS.includes(it.meal) ? it.meal : 'snack';
-      if (g <= 0) continue;
+      if (g <= 0 || g > LIMIT_G) { errors.push(`${it.name || it.food_id}: неправдоподобные граммы`); continue; }
       let food = it.food_id ? foodById(it.food_id) : null, approx = false;
       if (!food) {
-        if (!it.name || it.kcal_per100 == null) continue;
-        food = { id: 'ai', name: it.name, kcal: num(it.kcal_per100), p: num(it.protein_per100), f: num(it.fat_per100), c: num(it.carbs_per100) };
+        if (!it.name || it.kcal_per100 == null) { errors.push(`${it.name || it.food_id}: нет продукта в базе и нет КБЖУ`); continue; }
+        const pos = (v, max) => Math.min(max, Math.max(0, num(v)));
+        food = { id: 'ai', name: it.name, kcal: pos(it.kcal_per100, 950), p: pos(it.protein_per100, 100), f: pos(it.fat_per100, 100), c: pos(it.carbs_per100, 100) };
         approx = true;
       }
       const e = addEntryOn(d, meal, food, g, approx ? { approx: true } : {});
       added.push({ entry_id: e.id, name: e.name, grams: g, kcal: r0(e.kcal) });
       actions.push(`${mealName(meal)}: ${e.name}, ${r0(g)} г — ${r0(e.kcal)} ккал${approx ? ' (≈)' : ''}`);
     }
-    return { result: { added, day_totals_kcal: r0(dayTotals(d).kcal) }, actions };
+    return { result: { added, errors, day_totals_kcal: r0(dayTotals(d).kcal) }, actions };
   },
 
   update_diary_entries({ date, changes }) {
@@ -204,7 +218,7 @@ const HANDLERS = {
       if (!e) { errors.push(`нет записи ${ch.entry_id}`); continue; }
       const parts = [];
       if (ch.meal && MEAL_KEYS.includes(ch.meal) && ch.meal !== e.meal) { parts.push(`→ ${mealName(ch.meal)}`); e.meal = ch.meal; }
-      if (ch.grams && num(ch.grams) > 0 && num(ch.grams) !== e.g) {
+      if (num(ch.grams) > 0 && num(ch.grams) <= LIMIT_G && num(ch.grams) !== e.g) {
         const g = num(ch.grams);
         if (e.g > 0) {
           const k = g / e.g;
@@ -213,7 +227,8 @@ const HANDLERS = {
         e.g = g;
         parts.push(`${r0(e.g)} г`);
       }
-      if (ch.new_date && /^\d{4}-\d{2}-\d{2}$/.test(ch.new_date) && ch.new_date !== d) {
+      if (ch.new_date && !isDate(ch.new_date)) errors.push(`неверная дата ${ch.new_date}`);
+      else if (ch.new_date && ch.new_date !== d) {
         state.diary[d] = list.filter((x) => x !== e);
         (state.diary[ch.new_date] ||= []).push(e);
         parts.push(`→ ${ch.new_date}`);
@@ -255,9 +270,10 @@ const HANDLERS = {
       const n = Math.round(num(reps)), seg = num(segment_m) || (type === 'semi' ? 1000 : 500);
       const done = reps_done != null ? Math.min(n, Math.round(num(reps_done))) : n;
       const p = speed > 0 ? 3600 / speed : parsePace(pace);
+      if (n > 100 || seg > 20000) return { result: { error: 'неправдоподобные отрезки' } };
       if (!(n > 0 && p > 0)) return { result: { error: 'для интервалов нужны скорость (или темп) и число отрезков' } };
       const dist = (done * seg) / 1000;
-      run = { id: uid(), date: validDate(date), type: t0, place: 'tm', speed: speed > 0 ? r1(speed) : r1(3600 / p), reps: n, done, segM: seg, restSec: Math.round(num(rest_sec)) || 120, paceSec: p, distKm: Math.round(dist * 100) / 100, timeSec: Math.round(dist * p), feel: fv, note: note || '' };
+      run = { id: uid(), date: validDate(date), type: t0, place: 'tm', speed: speed > 0 ? r1(speed) : r1(3600 / p), reps: n, done, segM: seg, restSec: rest_sec != null ? Math.max(0, Math.round(num(rest_sec))) : 120, paceSec: p, distKm: Math.round(dist * 100) / 100, timeSec: Math.round(dist * p), feel: fv, note: note || '' };
     } else {
       const t = parseDuration(time);
       let p = speed > 0 ? 3600 / speed : pace ? parsePace(pace) : 0, dist = num(distance_km);
@@ -265,6 +281,7 @@ const HANDLERS = {
       if (p) dist = t / p; else p = t / dist;
       run = { id: uid(), date: validDate(date), type: 'cross', place: speed > 0 ? 'tm' : 'out', ...(speed > 0 ? { speed: r1(speed) } : {}), timeSec: t, paceSec: p, distKm: Math.round(dist * 100) / 100, feel: fv, note: note || '' };
     }
+    if (!(run.paceSec >= 100 && run.paceSec <= 1200 && run.timeSec <= 86400)) return { result: { error: `неправдоподобный темп ${fmtPace(run.paceSec)} мин/км — проверь время, дистанцию и скорость` } };
     if (!run.feel) delete run.feel;
     state.runs.push(run);
     save();
@@ -293,14 +310,13 @@ const HANDLERS = {
   create_workout_template({ name, exercises }) {
     const created = [];
     const list = (exercises || []).filter((it) => String(it.exercise || '').trim()).map((it) => {
-      let ex = allExercises().find((e) => norm(e.name) === norm(it.exercise)) ||
-        allExercises().find((e) => norm(e.name).includes(norm(it.exercise)) || norm(it.exercise).includes(norm(e.name)));
+      let ex = findExercise(it.exercise);
       if (!ex) {
         ex = { id: 'ux:' + uid(), name: String(it.exercise).trim(), group: MUSCLE_GROUPS.includes(it.muscle_group) ? it.muscle_group : 'Другое', src: 'user' };
         state.exercises[ex.id] = ex;
         created.push(ex.name);
       }
-      return { exId: ex.id, sets: Math.max(1, r0(num(it.sets)) || 3), reps: String(it.reps || ''), rest: it.rest_sec === 0 ? 0 : r0(num(it.rest_sec)) || 90, note: it.note || '', ss: null, _ssPrev: !!it.superset_with_previous };
+      return { exId: ex.id, sets: Math.min(20, Math.max(1, r0(num(it.sets)) || 3)), reps: String(it.reps || ''), rest: it.rest_sec === 0 ? 0 : r0(num(it.rest_sec)) || 90, note: it.note || '', ss: null, _ssPrev: !!it.superset_with_previous };
     });
     list.forEach((e, i) => {
       if (e._ssPrev && i > 0) { list[i - 1].ss ||= uid(); e.ss = list[i - 1].ss; }
@@ -316,11 +332,14 @@ const HANDLERS = {
   },
 
   set_goals({ kcal, protein, fat, carbs }) {
-    const p = state.profile;
-    if (kcal) p.kcal = r0(num(kcal));
-    if (protein) p.p = r0(num(protein));
-    if (fat) p.f = r0(num(fat));
-    if (carbs) p.c = r0(num(carbs));
+    const p = state.profile, set = {};
+    for (const [k, v] of Object.entries({ kcal, p: protein, f: fat, c: carbs })) {
+      if (v == null) continue;
+      const n = r0(num(v)), [lo, hi] = GOAL_LIMITS[k];
+      if (n < lo || n > hi) return { result: { error: `неправдоподобная цель ${k}: ${v} (допустимо ${lo}–${hi})` } };
+      set[k] = n;
+    }
+    Object.assign(p, set);
     save();
     return { result: { ok: true }, actions: [`Цели: ${p.kcal} ккал, Б ${p.p} / Ж ${p.f} / У ${p.c}`] };
   },
@@ -337,42 +356,76 @@ export function runTool(name, args) {
 }
 
 // ---------- Отмена последнего действия Тренера ----------
+// Храним не копию всех данных, а только то, что Тренер изменил: было → стало. Это экономит память
+// телефона, а записи, которые вы сделали сами в других местах, отмене не мешают.
 const UNDO_KEY = 'wc-coach-undo';
-const SLICES = ['diary', 'foods', 'weights', 'runs', 'templates', 'exercises', 'profile'];
+const LISTS = { weights: 'date', runs: 'id', templates: 'id' };
+let rec = null;       // { tag, items: { 'раздел|ключ': { b, a, i } }, mixed }
+let before = null;    // данные перед порцией действий
 
-export function snapshot(tag) {
-  const snap = {};
-  for (const k of SLICES) snap[k] = state[k];
-  try { localStorage.setItem(UNDO_KEY, JSON.stringify({ tag, snap })); } catch {}
+try {
+  rec = JSON.parse(localStorage.getItem(UNDO_KEY) || 'null');
+  if (rec && !rec.items) { rec = null; localStorage.removeItem(UNDO_KEY); }   // старый формат с полной копией
+} catch { rec = null; }
+
+// Все записи одним списком: ключ → { v: запись текстом, i: место }
+function flat() {
+  const out = new Map();
+  for (const [d, list] of Object.entries(state.diary)) list.forEach((e, i) => out.set(`diary|${d}|${e.id}`, { v: JSON.stringify(e), i }));
+  for (const k of ['foods', 'exercises', 'profile']) for (const [id, v] of Object.entries(state[k])) out.set(`${k}|${id}`, { v: JSON.stringify(v), i: 0 });
+  for (const [k, by] of Object.entries(LISTS)) state[k].forEach((x, i) => out.set(`${k}|${x[by]}`, { v: JSON.stringify(x), i }));
+  return out;
 }
-const current = () => JSON.stringify(SLICES.map((k) => state[k]));
-const changedByHand = (data) => !!data.mixed || (!!data.after && data.after !== current());
-function updateUndo(tag, fn) {
-  try {
-    const data = JSON.parse(localStorage.getItem(UNDO_KEY) || 'null');
-    if (data && data.tag === tag) { fn(data); localStorage.setItem(UNDO_KEY, JSON.stringify(data)); }
-  } catch {
-    // не хватило места: без отметки отмена стёрла бы и ваши записи — лучше остаться без неё
-    localStorage.removeItem(UNDO_KEY);
+const split = (key) => { const [k, ...rest] = key.split('|'); return k === 'diary' ? [k, rest.slice(1).join('|'), rest[0]] : [k, rest.join('|')]; };
+function now(key) {
+  const [k, id, d] = split(key);
+  const v = k === 'diary' ? (state.diary[d] || []).find((e) => e.id === id)
+    : LISTS[k] ? state[k].find((x) => String(x[LISTS[k]]) === id) : state[k][id];
+  return v === undefined ? null : JSON.stringify(v);
+}
+function put(key, text, i) {
+  const [k, id, d] = split(key);
+  if (k !== 'diary' && !LISTS[k]) {
+    if (text === null) delete state[k][id]; else state[k][id] = JSON.parse(text);
+    return;
   }
+  const list = k === 'diary' ? (state.diary[d] ||= []) : state[k];
+  const at = list.findIndex((x) => String(x[k === 'diary' ? 'id' : LISTS[k]]) === id);
+  if (text === null) { if (at >= 0) list.splice(at, 1); }
+  else if (at >= 0) list[at] = JSON.parse(text);
+  else list.splice(Math.min(i, list.length), 0, JSON.parse(text));
 }
-// Запоминаем состояние сразу после каждой порции действий Тренера: если потом данные менялись
-// вручную, отмена откажется, чтобы не стереть ваши изменения
-export const markAfter = (tag) => updateUndo(tag, (data) => { data.after = current(); });
-// Перед следующей порцией: пока Тренер думал, вы могли что-то записать сами
-export const checkManual = (tag) => updateUndo(tag, (data) => { if (changedByHand(data)) data.mixed = true; });
+// Вес в профиле всегда повторяет последнее взвешивание — сам по себе отмене не мешает
+const conflict = (r) => !!r.mixed || Object.entries(r.items).some(([key, x]) => key !== 'profile|weight' && now(key) !== x.a);
+
+// Перед порцией действий и сразу после неё; порций в одном ответе может быть несколько
+export function snapshot(tag) {
+  if (!rec || rec.tag !== tag) rec = { tag, items: {} };
+  else if (conflict(rec)) rec.mixed = true;      // пока Тренер думал, вы поправили то же самое
+  before = flat();
+}
+export function markAfter(tag) {
+  if (!rec || rec.tag !== tag || !before) return;
+  const after = flat();
+  for (const key of new Set([...before.keys(), ...after.keys()])) {
+    const b = before.get(key), a = after.get(key);
+    if ((b && b.v) === (a && a.v)) continue;
+    const x = (rec.items[key] ||= { b: b ? b.v : null, i: b ? b.i : 0 });
+    x.a = a ? a.v : null;
+  }
+  before = null;
+  try { localStorage.setItem(UNDO_KEY, JSON.stringify(rec)); } catch { try { localStorage.removeItem(UNDO_KEY); } catch {} }
+}
 export function canUndo(tag) {
-  try {
-    const data = JSON.parse(localStorage.getItem(UNDO_KEY) || 'null');
-    return !!data && data.tag === tag && !data.mixed;
-  } catch { return false; }
+  return !!rec && rec.tag === tag && !conflict(rec);
 }
 export function undo(tag) {
-  let data;
-  try { data = JSON.parse(localStorage.getItem(UNDO_KEY) || 'null'); } catch { return false; }
-  if (!data || data.tag !== tag) return false;
-  if (changedByHand(data)) return false;
-  for (const k of SLICES) state[k] = data.snap[k];
+  if (!canUndo(tag)) return false;
+  // по порядку мест: удалённые записи встают туда же, где были
+  Object.entries(rec.items).sort((x, y) => x[1].i - y[1].i).forEach(([key, x]) => put(key, x.b, x.i));
+  const last = latestWeight();
+  if (last) state.profile.weight = last.kg;
+  rec = null;
   localStorage.removeItem(UNDO_KEY);
   saveNow();
   return true;
@@ -389,6 +442,8 @@ export function systemPrompt(contextText) {
 - Приёмы пищи: breakfast — завтрак, lunch — обед, dinner — ужин, snack — перекус. Если приём не назван — выбери по времени суток.
 - Чтобы переложить записи по приёмам (например, всё записано в завтрак), сначала вызови get_diary, затем update_diary_entries. Учитывай added_at (время добавления) и тип еды. Если неясно — спроси.
 - Программу тренировок, которую присылает пользователь, заноси через create_workout_template — по одному шаблону на день. Отдых в секундах, суперсеты через superset_with_previous.
+- Названия упражнений бери из справочника дословно: ${allExercises().map((e) => e.name).join('; ')}. Если подходящего нет — дай новое название, оно создастся. Не подменяй упражнение похожим.
+- Если функция вернула error или errors — исправь и вызови снова или честно скажи, что не записалось.
 - Бег — log_run, вес — log_weight, цели — set_goals.
 - Не трать лишние шаги: независимые функции вызывай все сразу в одном ответе (например, поиск каждого продукта).
 - Никогда не выдумывай entry_id и food_id — бери их из ответов функций.

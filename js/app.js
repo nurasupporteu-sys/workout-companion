@@ -1,12 +1,13 @@
-import { state } from './store.js';
+import { state, saveNow } from './store.js';
 import { applyTheme } from './theme.js';
-import { startI18n } from './i18n.js';
+import { startI18n, tr } from './i18n.js';
 import * as Nutrition from './nutrition.js';
 import * as Strength from './strength.js';
 import * as Running from './running.js';
 import * as Coach from './coach.js';
 import * as More from './more.js';
 import * as Timer from './timer.js';
+import { toast, todayKey } from './util.js';
 
 const TABS = {
   food: Nutrition,
@@ -62,9 +63,12 @@ document.querySelectorAll('.tabbar button').forEach((b) => b.addEventListener('c
 }));
 
 // При возвращении в приложение (например, на следующий день) — обновить экран
+// Перерисовываем, только если наступил новый день: выбранный в дневнике день и начатый ввод остаются на месте
+let shownOn = todayKey();
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && current && !document.querySelector('.sheet-wrap')) {
-    if (current === 'food') Nutrition.goToday();
+  if (document.visibilityState === 'visible' && current && shownOn !== todayKey() && !document.querySelector('.sheet-wrap')) {
+    shownOn = todayKey();
+    Nutrition.goToday();
     TABS[current].render(document.querySelector(`.view[data-view="${current}"]`));
   }
 });
@@ -74,6 +78,26 @@ applyTheme();
 Timer.restore();
 show(state.activeWorkout ? 'gym' : (location.hash.slice(1) || 'food'));
 
+// Память телефона кончилась: первый раз — заметное окно, дальше — уведомления
+let warned = 0;
+window.addEventListener('wc-save-failed', () => {
+  const text = 'Память приложения заполнена, новые данные не сохраняются. Сохраните резервную копию («Ещё» → «Резервная копия») и удалите старые чаты.';
+  if (!warned) { warned = Date.now(); setTimeout(() => alert(tr(text)), 0); }
+  else if (Date.now() - warned > 20000) { warned = Date.now(); toast(text, 8000); }
+});
+
+// Обновления: файлы новой версии скачиваются целиком и включаются разом. Если приложение только что
+// открыли — просто перезапускаем, если уже пользуются — предлагаем кнопкой.
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const had = !!navigator.serviceWorker.controller, t0 = performance.now();
+  let touched = false;
+  ['pointerdown', 'keydown'].forEach((ev) => window.addEventListener(ev, () => { touched = true; }, { once: true, capture: true }));
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had) return;                       // самая первая установка
+    if (!touched && performance.now() - t0 < 15000) return location.reload();
+    toast('Доступна новая версия', 10000, { action: 'Обновить', onAction: () => { saveNow(); location.reload(); } });
+  });
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
 }

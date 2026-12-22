@@ -55,7 +55,7 @@ export function plural(n, one, few, many) {
   return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
 }
 export function hoursMin(sec) {
-  const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+  const all = Math.round(sec / 60), h = Math.floor(all / 60), m = all % 60;
   return h ? `${h} ч ${m} мин` : `${m} мин`;
 }
 
@@ -128,7 +128,8 @@ function toastSwipe(el) {
     el.classList.remove('drag');
     el.style.transform = '';
     if (moved && e.type === 'pointerup' && (dy < -28 || (dy < -8 && speed < -.3))) el.classList.remove('show');
-    else el._t = setTimeout(() => el.classList.remove('show'), 2500);
+    else el._t = setTimeout(() => el.classList.remove('show'), el._ms || 2500);
+    if (moved) setTimeout(() => { moved = false; }, 0);
   };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
@@ -153,13 +154,15 @@ export function toast(text, ms = 2200, { action, onAction } = {}) {
     b.addEventListener('click', () => { clearTimeout(el._t); el.classList.remove('show'); onAction && onAction(); }, { once: true });
     el.appendChild(b);
   }
+  el._ms = ms;
   el.classList.add('show');
   clearTimeout(el._t);
   el._t = setTimeout(() => el.classList.remove('show'), ms);
 }
 
 // Нижняя шторка (модальное окно). Возвращает элемент содержимого и функцию закрытия.
-export function sheet(html, { onClose, tall } = {}) {
+// guard — есть ли несохранённые правки: тогда свайп и нажатие мимо сначала спрашивают
+export function sheet(html, { onClose, tall, guard } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'sheet-wrap';
   wrap.innerHTML = `<div class="sheet-bg"></div><div class="sheet${tall ? ' tall' : ''}" role="dialog"><div class="sheet-grab"></div><div class="sheet-body">${html}</div></div>`;
@@ -177,15 +180,24 @@ export function sheet(html, { onClose, tall } = {}) {
     }, 250);
     onClose && onClose();
   };
-  wrap.querySelector('.sheet-bg').addEventListener('click', close);
+  let asking = false;
+  const dismiss = async () => {
+    if (!guard || !guard()) return close();
+    if (asking) return;
+    asking = true;
+    const yes = await confirmSheet('Закрыть без сохранения? Изменения пропадут.', 'Не сохранять');
+    asking = false;
+    if (yes) close();
+  };
+  wrap.querySelector('.sheet-bg').addEventListener('click', dismiss);
   wrap.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
-  swipeToClose(wrap, close);
+  swipeToClose(wrap, dismiss, () => !!guard && guard());
   return { el: wrap.querySelector('.sheet-body'), close };
 }
 
 // Свайп вниз закрывает шторку. Тянуть можно за «ручку» сверху
 // или за любое место, если содержимое прокручено до самого верха.
-function swipeToClose(wrap, close) {
+function swipeToClose(wrap, close, dirty) {
   const sh = wrap.querySelector('.sheet');
   const body = wrap.querySelector('.sheet-body');
   const bg = wrap.querySelector('.sheet-bg');
@@ -224,8 +236,9 @@ function swipeToClose(wrap, close) {
     sh.classList.remove('dragging');
     const v = dy / Math.max(1, Date.now() - t0); // пикселей в мс
     if (dy > 130 || (v > 0.55 && dy > 40)) {
-      sh.style.transform = 'translateY(110%)';
-      bg.style.opacity = '0';
+      const back = dirty();       // есть правки — шторка возвращается и спрашивает
+      sh.style.transform = back ? '' : 'translateY(110%)';
+      bg.style.opacity = back ? '' : '0';
       close();
     } else {
       sh.style.transform = '';
@@ -244,6 +257,28 @@ export function confirmSheet(text, okText = 'Удалить') {
       <button class="btn ghost block" data-close>Отмена</button>`, { onClose: () => !answered && resolve(false) });
     s.el.querySelector('[data-ok]').addEventListener('click', () => { answered = true; resolve(true); s.close(); });
   });
+}
+
+// Выбор из нескольких вариантов: [[значение, подпись, класс кнопки]]; закрыли — null
+export function choose(text, options) {
+  return new Promise((resolve) => {
+    let val = null;
+    const s = sheet(`<p class="confirm-text">${esc(text)}</p>
+      ${options.map(([, label, cls], i) => `<button class="btn ${cls || 'ghost'} block" data-pick="${i}">${esc(label)}</button>`).join('')}
+      <button class="btn ghost block" data-close>Отмена</button>`, { onClose: () => resolve(val) });
+    s.el.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => { val = options[+b.dataset.pick][0]; s.close(); }));
+  });
+}
+
+// JSON из сети с ограничением по времени. Ошибка сервера — исключение, 404 — null
+export async function fetchJson(url, ms = 12000) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(url, { signal: ctl.signal });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  } finally { clearTimeout(t); }
 }
 
 // Масштабирует картинку или кадр видео на canvas и возвращает JPEG data URL

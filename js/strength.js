@@ -5,7 +5,7 @@ import { trName } from './i18n.js';
 import { BASE_EXERCISES, MUSCLE_GROUPS } from './exercises.js';
 import {
   esc, uid, todayKey, parseKey, prettyDate, shortDate, mondayOf, weekLabel, plural, hoursMin,
-  num, r0, r1, fmt1, sheet, confirmSheet, toast, vibrate, fmtDuration, segPill, bindSwipe, swipeBusy,
+  num, r0, r1, fmt1, sheet, confirmSheet, choose, toast, vibrate, fmtDuration, segPill, bindSwipe, swipeBusy,
 } from './util.js';
 import * as Timer from './timer.js';
 import { enableReorder, moveItem, normalizeSS } from './reorder.js';
@@ -434,7 +434,8 @@ function editTemplate(id) {
   const orig = state.templates.find((t) => t.id === id);
   const t = orig ? JSON.parse(JSON.stringify(orig)) : { id: uid(), name: '', exercises: [] };
   t.restBetween ??= defaultRestBetween();
-  const s = sheet('', { tall: true });
+  const was = JSON.stringify(t);
+  const s = sheet('', { tall: true, guard: () => JSON.stringify(t) !== was });
   let ssAnim = null; // { i, join } — какую связку анимировать после перерисовки
   const draw = () => {
     s.el.innerHTML = `
@@ -509,6 +510,7 @@ function editTemplate(id) {
     }));
     s.el.querySelector('[data-save]').addEventListener('click', () => {
       if (!t.name.trim()) return toast('Введите название');
+      t.exercises.forEach((e) => { e.sets = Math.min(20, Math.max(1, e.sets || 1)); e.rest = Math.min(3600, e.rest); });
       if (orig) Object.assign(orig, t); else state.templates.push(t);
       save(); s.close(); render();
     });
@@ -649,8 +651,8 @@ function renderActive() {
           ${e.sets.map((s, j) => `
             <div class="set-row ${s.done ? 'done' : ''} ${s.done && s.pr ? 'pr' : ''}" data-set="${j}">
               <span class="set-n">${j + 1}</span>
-              <input data-f="kg" class="${s.kgAuto ? 'auto' : ''}" inputmode="decimal" value="${s.kg}" placeholder="${s.phKg}">
-              <input data-f="reps" class="${s.repsAuto ? 'auto' : ''}" inputmode="numeric" value="${s.reps}" placeholder="${s.phReps}">
+              <input data-f="kg" class="${s.kgAuto ? 'auto' : ''}" inputmode="decimal" value="${esc(s.kg)}" placeholder="${esc(s.phKg)}">
+              <input data-f="reps" class="${s.repsAuto ? 'auto' : ''}" inputmode="numeric" value="${esc(s.reps)}" placeholder="${esc(s.phReps)}">
               <button class="fail ${s.fail ? 'on' : ''}" data-fail aria-label="Отказ">О</button>
               <button class="tick" data-done aria-label="Подход сделан">${icon('check')}</button>
             </div>`).join('')}
@@ -688,6 +690,15 @@ function renderActive() {
           inp.placeholder = f === 'kg' ? s.phKg : s.phReps;
           if (inp.value === '' && s[A]) { inp.value = was; s[f] = was; }
         });
+        // у сделанного подхода повторы не могут быть пустыми — возвращаем прежние
+        if (f === 'reps') {
+          let good = s.reps;
+          inp.addEventListener('blur', () => {
+            if (!s.done) return;
+            if (num(s.reps) > 0) good = s.reps;
+            else if (num(good) > 0) { s.reps = good; inp.value = good; save(); }
+          });
+        }
         inp.addEventListener('input', () => {
           s[f] = inp.value; s[A] = false;
           delete inp.dataset.was;
@@ -720,7 +731,7 @@ function renderActive() {
           for (const { ex, set } of todo) {
             if (set.kg === '' && set.phKg !== '') set.kg = set.phKg;       // пусто — берём прошлый результат
             if (set.reps === '' && set.phReps !== '') set.reps = set.phReps;
-            set.done = true;
+            set.done = true; w.lastAt = Date.now();
             const rec = bestBefore(ex.exId, w.start), cur = e1rm(num(set.kg), num(set.reps));
             if (rec && cur > rec + 0.01 && !ex.sets.some((t) => t !== set && t.done && e1rm(num(t.kg), num(t.reps)) >= cur)) {
               set.pr = true; records.push(exById(ex.exId).name);
@@ -743,7 +754,13 @@ function renderActive() {
     save(); renderActive();
   }));
   root.querySelectorAll('[data-rmset]').forEach((b) => b.addEventListener('click', () => {
-    w.exercises[+b.dataset.rmset].sets.pop(); save(); renderActive();
+    const e = w.exercises[+b.dataset.rmset], gone = e.sets.pop();
+    save(); renderActive();
+    // пустой подход убираем молча, с записанными числами — с возможностью вернуть
+    if (gone && (gone.done || (gone.kg !== '' && !gone.kgAuto) || (gone.reps !== '' && !gone.repsAuto))) undoActive(w, 'Подход удалён', () => {
+      if (!w.exercises.includes(e)) return;
+      e.sets.push(gone);
+    });
   }));
   root.querySelectorAll('[data-info]').forEach((b) => b.addEventListener('click', () => showProgress(w.exercises[+b.dataset.info].exId)));
   root.querySelectorAll('[data-exmenu]').forEach((b) => b.addEventListener('click', () => exMenu(+b.dataset.exmenu)));
@@ -764,6 +781,18 @@ function renderActive() {
   root.querySelector('[data-cancel]').addEventListener('click', async () => {
     if (!(await confirmSheet('Отменить тренировку? Записанные подходы не сохранятся.', 'Отменить тренировку'))) return;
     state.activeWorkout = null; Timer.stop(); save(); render();
+  });
+}
+
+// Отмена удаления в идущей тренировке
+function undoActive(w, text, back) {
+  toast(text, 5000, {
+    action: 'Отменить',
+    onAction: () => {
+      if (state.activeWorkout !== w) return;
+      back(); save();
+      if (root && !root.hidden) renderActive();
+    },
   });
 }
 
@@ -839,15 +868,45 @@ function exMenu(i) {
     wexAnim = { i, join: ssb.checked };
     renderActive();
   });
-  s.el.querySelector('[data-rm]').addEventListener('click', () => { w.exercises.splice(i, 1); normalizeSS(w.exercises); s.close(); });
+  s.el.querySelector('[data-rm]').addEventListener('click', () => {
+    const links = w.exercises.map((e) => [e, e.ss]);
+    w.exercises.splice(i, 1); normalizeSS(w.exercises); s.close();
+    undoActive(w, `Удалено: ${exById(exRef.exId).name}`, () => {
+      if (w.exercises.includes(exRef)) return;
+      w.exercises.splice(Math.min(i, w.exercises.length), 0, exRef);
+      links.forEach(([e, ss]) => { e.ss = ss; });
+      normalizeSS(w.exercises);
+    });
+  });
 }
 
 async function finishWorkout() {
   const w = state.activeWorkout;
-  const doneSets = w.exercises.reduce((a, e) => a + e.sets.filter((s) => s.done).length, 0);
+  // Числа введены, а галочка не нажата — спросим, чтобы подход не пропал молча
+  const typed = w.exercises.flatMap((e) => e.sets.filter((s) => !s.done && ((s.kg !== '' && !s.kgAuto) || (s.reps !== '' && !s.repsAuto)) && num(s.reps !== '' ? s.reps : s.phReps) > 0));
+  if (typed.length) {
+    const what = await choose(`Числа введены, но не отмечены галочкой: ${typed.length} ${plural(typed.length, 'подход', 'подхода', 'подходов')}. Засчитать?`, [['yes', 'Засчитать', 'primary'], ['no', 'Завершить без них']]);
+    if (!what || state.activeWorkout !== w) return;
+    if (what === 'yes') typed.forEach((s) => {
+      if (s.kg === '') s.kg = s.phKg;
+      if (s.reps === '') s.reps = s.phReps;
+      s.done = true;
+    });
+  }
+  const doneSets = w.exercises.reduce((a, e) => a + e.sets.filter((s) => s.done && num(s.reps) > 0).length, 0);
   if (!doneSets) {
     if (!(await confirmSheet('Ни один подход не отмечен. Закончить без сохранения?', 'Закончить'))) return;
     state.activeWorkout = null; Timer.stop(); save(); return render();
+  }
+  // Забыли завершить: после последнего подхода прошло больше часа
+  let endAt = Date.now();
+  if (w.lastAt && endAt - w.lastAt > 60 * 60000) {
+    const last = w.lastAt + 60000;
+    const what = await choose('После последнего подхода прошло больше часа. Когда закончилась тренировка?', [
+      ['last', `Сразу после него — ${hoursMin((last - w.start) / 1000)}`, 'primary'], ['now', `Сейчас — ${hoursMin((endAt - w.start) / 1000)}`]]);
+    if (state.activeWorkout !== w) return;
+    if (!what) { save(); return renderActive(); }
+    if (what === 'last') endAt = last;
   }
   const tpl = w.templateId ? state.templates.find((x) => x.id === w.templateId) : null;
   const planned = w.exercises.map((e) => ({
@@ -867,11 +926,11 @@ async function finishWorkout() {
       return te.exId !== pe.exId || te.sets !== pe.sets || (te.rest ?? 90) !== pe.rest || linkAt(tpl.exercises, idx) !== linkAt(planned, idx);
     })
   ));
-  w.end = Date.now();
+  w.end = endAt; delete w.lastAt;
   // в историю — только сделанные подходы, числа приводим к числам
   w.exercises = w.exercises.map((e) => ({
     exId: e.exId, ss: e.ss, plan: e.plan,
-    sets: e.sets.filter((s) => s.done).map((s) => ({ kg: num(s.kg), reps: num(s.reps), fail: s.fail, done: true })),
+    sets: e.sets.filter((s) => s.done && num(s.reps) > 0).map((s) => ({ kg: num(s.kg), reps: num(s.reps), fail: s.fail, done: true })),
   })).filter((e) => e.sets.length);
   const records = newRecords(w);
   state.workouts.push(w);
@@ -935,15 +994,16 @@ function editWorkout(id) {
   if (!w) return;
   const d = JSON.parse(JSON.stringify(w));
   let dateStr = todayKey(new Date(d.start));
-  let durMin = Math.max(1, Math.round((d.end - d.start) / 60000));
-  const s = sheet('', { tall: true });
+  let durVal = String(Math.max(1, Math.round((d.end - d.start) / 60000)));
+  const shot = () => JSON.stringify([d, dateStr, durVal]), was = shot();
+  const s = sheet('', { tall: true, guard: () => shot() !== was });
   const draw = () => {
     s.el.innerHTML = `
       <h2>Изменить тренировку</h2>
       <label class="field"><span>Название</span><input data-wname value="${esc(d.name)}"></label>
       <div class="grid2">
         <label class="field"><span>Дата</span><input type="date" data-wdate value="${dateStr}"></label>
-        <label class="field"><span>Длительность, мин</span><input inputmode="numeric" data-wdur value="${durMin}"></label>
+        <label class="field"><span>Длительность, мин</span><input inputmode="numeric" data-wdur value="${esc(durVal)}"></label>
       </div>
       ${d.exercises.map((e, i) => `
         <div class="tpl-ex" data-ei="${i}">
@@ -955,8 +1015,8 @@ function editWorkout(id) {
             ${e.sets.map((st, j) => `
               <div class="set-row edit-set" data-si="${j}">
                 <span class="set-n">${j + 1}</span>
-                <input data-f="kg" inputmode="decimal" value="${st.kg}">
-                <input data-f="reps" inputmode="numeric" value="${st.reps}">
+                <input data-f="kg" inputmode="decimal" value="${esc(st.kg)}">
+                <input data-f="reps" inputmode="numeric" value="${esc(st.reps)}">
                 <button class="fail ${st.fail ? 'on' : ''}" data-fail aria-label="Отказ">О</button>
                 <button class="icon-btn sm" data-rms="${j}" aria-label="Удалить">${icon('close')}</button>
               </div>`).join('')}
@@ -968,7 +1028,7 @@ function editWorkout(id) {
 
     s.el.querySelector('[data-wname]').addEventListener('input', (ev) => (d.name = ev.target.value));
     s.el.querySelector('[data-wdate]').addEventListener('change', (ev) => { if (ev.target.value) dateStr = ev.target.value; });
-    s.el.querySelector('[data-wdur]').addEventListener('input', (ev) => (durMin = Math.max(1, r0(num(ev.target.value)) || 1)));
+    s.el.querySelector('[data-wdur]').addEventListener('input', (ev) => (durVal = ev.target.value));
     s.el.querySelectorAll('[data-ei]').forEach((box) => {
       const i = +box.dataset.ei, e = d.exercises[i];
       box.querySelectorAll('[data-si]').forEach((row) => {
@@ -983,7 +1043,7 @@ function editWorkout(id) {
       e.sets.push({ kg: last ? last.kg : 0, reps: last ? last.reps : 10, fail: false, done: true });
       draw();
     }));
-    s.el.querySelectorAll('[data-rmex]').forEach((b) => b.addEventListener('click', () => { d.exercises.splice(+b.dataset.rmex, 1); draw(); }));
+    s.el.querySelectorAll('[data-rmex]').forEach((b) => b.addEventListener('click', () => { d.exercises.splice(+b.dataset.rmex, 1); normalizeSS(d.exercises); draw(); }));
     s.el.querySelector('[data-addex]').addEventListener('click', () => pickExercise((ex) => {
       d.exercises.push({ exId: ex.id, ss: null, plan: {}, sets: [{ kg: 0, reps: 10, fail: false, done: true }] });
       draw();
@@ -998,8 +1058,8 @@ function editWorkout(id) {
       newD.setHours(oldD.getHours(), oldD.getMinutes(), oldD.getSeconds(), 0);
       w.name = d.name.trim() || w.name;
       w.start = newD.getTime();
-      w.end = w.start + Math.max(1, durMin) * 60000;
-      w.exercises = cleaned;
+      w.end = w.start + Math.max(1, r0(num(durVal)) || 1) * 60000;
+      w.exercises = normalizeSS(cleaned);
       save(); s.close(); render(); toast('Сохранено');
     });
   };

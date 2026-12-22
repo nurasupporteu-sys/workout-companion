@@ -54,6 +54,10 @@ export function render(el) {
 const ACT = [[1.2, 'Минимум движения'], [1.375, '1–3 тренировки в неделю'], [1.55, '3–5 тренировок в неделю'], [1.725, '6–7 тренировок в неделю'], [1.9, 'Тяжёлый физический труд + спорт']];
 const GOALS = [['loss', 'Похудение (−15%)', 0.85], ['keep', 'Поддержание', 1], ['gain', 'Набор массы (+10%)', 1.1]];
 
+// Разумные границы целей — и для ручной правки, и для Тренера
+export const GOAL_LIMITS = { kcal: [800, 10000], p: [0, 600], f: [0, 600], c: [0, 1500] };
+const BODY_LIMITS = { age: [10, 100, 'возраст'], height: [100, 250, 'рост'], weight: [30, 300, 'вес'] };
+
 export function formula(p) {
   const bmr = 10 * p.weight + 6.25 * p.height - 5 * p.age + (p.sex === 'm' ? 5 : -161);
   const tdee = bmr * p.activity;
@@ -65,10 +69,9 @@ export function formula(p) {
 }
 
 function goals() {
-  const p = { ...state.profile };
-  const s = sheet('', { tall: true });
+  const p = { ...state.profile }, was = JSON.stringify(p);
+  const s = sheet('', { tall: true, guard: () => JSON.stringify(p) !== was });
   const draw = () => {
-    const f = formula(p);
     s.el.innerHTML = `
       <h2>Цели и норма</h2>
       <div class="grid2">
@@ -80,8 +83,7 @@ function goals() {
       <label class="field"><span>Активность</span><select data-p="activity">${ACT.map(([v, l]) => `<option value="${v}" ${+p.activity === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="field"><span>Задача</span><select data-p="goal">${GOALS.map(([v, l]) => `<option value="${v}" ${p.goal === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <div class="formula">
-        <p class="muted small">Базовый обмен ${f.bmr} ккал × активность = ${f.tdee} ккал на поддержание</p>
-        <p>По формуле: <b>${f.kcal} ккал</b> · Б: ${f.p} · Ж: ${f.f} · У: ${f.c}</p>
+        <div data-formula></div>
         <button class="btn ghost sm" data-apply>Подставить в цели ${icon('down')}</button>
       </div>
       <h3>Цели на день (можно править)</h3>
@@ -93,10 +95,18 @@ function goals() {
       </div>
       <p class="hint" data-sum></p>
       <button class="btn primary block" data-save>Сохранить</button>`;
-    s.el.querySelectorAll('[data-p]').forEach((i) => i.addEventListener('change', () => {
+    // пересчитываем только строки формулы: перерисовка всей формы «съедала» нажатие на «Сохранить»
+    const calcF = () => {
+      const f = formula(p);
+      s.el.querySelector('[data-formula]').innerHTML = `<p class="muted small">Базовый обмен ${f.bmr} ккал × активность = ${f.tdee} ккал на поддержание</p>
+        <p>По формуле: <b>${f.kcal} ккал</b> · Б: ${f.p} · Ж: ${f.f} · У: ${f.c}</p>`;
+      return f;
+    };
+    calcF();
+    s.el.querySelectorAll('[data-p]').forEach((i) => i.addEventListener('input', () => {
       const k = i.dataset.p;
       p[k] = k === 'sex' || k === 'goal' ? i.value : num(i.value);
-      draw();
+      calcF();
     }));
     const sum = () => {
       const k = 4 * p.p + 9 * p.f + 4 * p.c;
@@ -104,9 +114,15 @@ function goals() {
     };
     s.el.querySelectorAll('[data-g]').forEach((i) => i.addEventListener('input', () => { p[i.dataset.g] = r0(num(i.value)); sum(); }));
     sum();
-    s.el.querySelector('[data-apply]').addEventListener('click', () => { Object.assign(p, { kcal: f.kcal, p: f.p, f: f.f, c: f.c }); draw(); });
+    s.el.querySelector('[data-apply]').addEventListener('click', () => { const f = formula(p); Object.assign(p, { kcal: f.kcal, p: f.p, f: f.f, c: f.c }); draw(); });
     s.el.querySelector('[data-save]').addEventListener('click', () => {
-      Object.assign(state.profile, p); save(); s.close(); toast('Цели сохранены'); render();
+      for (const [k, [lo, hi, name]] of Object.entries(BODY_LIMITS)) if (p[k] < lo || p[k] > hi) return toast(`Проверьте ${name}: от ${lo} до ${hi}`, 3000);
+      if (p.kcal < GOAL_LIMITS.kcal[0] || p.kcal > GOAL_LIMITS.kcal[1]) return toast(`Проверьте калории: от ${GOAL_LIMITS.kcal[0]} до ${GOAL_LIMITS.kcal[1]}`, 3000);
+      if (['p', 'f', 'c'].some((k) => p[k] < 0 || p[k] > GOAL_LIMITS[k][1])) return toast('Проверьте белки, жиры и углеводы', 3000);
+      const newKg = p.weight !== state.profile.weight;
+      Object.assign(state.profile, p);
+      if (newKg) setWeight(p.weight, todayKey());     // новый вес попадает и в журнал: его видят график и Тренер
+      save(); s.close(); toast('Цели сохранены'); render();
     });
   };
   draw();
@@ -146,10 +162,20 @@ function weight() {
       setWeight(kg, date); draw(); render();
     });
     s.el.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => {
-      state.weights = state.weights.filter((w) => w.date !== b.dataset.rm);
+      const gone = state.weights.find((w) => w.date === b.dataset.rm);
+      if (!gone) return;
+      state.weights = state.weights.filter((w) => w !== gone);
       const last = latestWeight();
       if (last) state.profile.weight = last.kg;
       save(); draw(); render();
+      toast(`Удалено: ${fmt1(gone.kg)} кг`, 5000, {
+        action: 'Отменить',
+        onAction: () => {
+          if (!state.weights.some((w) => w.date === gone.date)) setWeight(gone.kg, gone.date);
+          if (s.el.isConnected) draw();
+          render();
+        },
+      });
     }));
   };
   draw();
@@ -169,35 +195,47 @@ function recipes() {
 function editRecipe(orig) {
   const r = orig ? JSON.parse(JSON.stringify(orig.recipe)) : { items: [], cookedG: '' };
   let name = orig ? orig.name : '';
-  const s = sheet('', { tall: true });
-  const draw = () => {
+  const shot = () => JSON.stringify([name, r]), was = shot();
+  const s = sheet('', { tall: true, guard: () => shot() !== was });
+  const total = () => {
     const tot = r.items.reduce((a, it) => {
       const v = calc(it, it.g);
       a.kcal += v.kcal; a.p += v.p; a.f += v.f; a.c += v.c; a.g += it.g; return a;
     }, { kcal: 0, p: 0, f: 0, c: 0, g: 0 });
     const cooked = num(r.cookedG) || tot.g;
-    const k = cooked ? 100 / cooked : 0;
+    return { tot, cooked, k: cooked ? 100 / cooked : 0 };
+  };
+  // Только итоги: полная перерисовка при вводе граммов «съедала» нажатие на «Сохранить»
+  const sums = () => {
+    const { tot, k } = total();
+    s.el.querySelector('[data-raw]').textContent = `Вес готового блюда, г (сырые ингредиенты: ${r0(tot.g)} г)`;
+    s.el.querySelector('[data-cooked]').placeholder = r0(tot.g);
+    s.el.querySelector('[data-sums]').innerHTML = `Всё блюдо: <b>${r0(tot.kcal)}</b> ккал<span>на 100 г: ${r0(tot.kcal * k)} ккал · Б: ${fmt1(tot.p * k)} Ж: ${fmt1(tot.f * k)} У: ${fmt1(tot.c * k)}</span>`;
+  };
+  const draw = () => {
     s.el.innerHTML = `
       <h2>${orig ? 'Рецепт' : 'Новый рецепт'}</h2>
       <label class="field"><span>Название</span><input data-name value="${esc(name)}" placeholder="Напр. Овсянка с бананом"></label>
       <h3>Ингредиенты</h3>
       ${r.items.map((it, i) => `<div class="ing"><span>${esc(it.name)}</span><input data-ig="${i}" inputmode="decimal" value="${it.g}"><span>г</span><button class="icon-btn sm" data-rm="${i}" aria-label="Убрать">${icon('close')}</button></div>`).join('') || '<p class="muted small">Пока пусто</p>'}
       <button class="btn ghost block" data-add>+ Ингредиент</button>
-      <label class="field"><span>Вес готового блюда, г (сырые ингредиенты: ${r0(tot.g)} г)</span><input data-cooked inputmode="decimal" value="${r.cookedG}" placeholder="${r0(tot.g)}"></label>
-      <div class="calc-out">Всё блюдо: <b>${r0(tot.kcal)}</b> ккал<span>на 100 г: ${r0(tot.kcal * k)} ккал · Б: ${fmt1(tot.p * k)} Ж: ${fmt1(tot.f * k)} У: ${fmt1(tot.c * k)}</span></div>
+      <label class="field"><span data-raw></span><input data-cooked inputmode="decimal" value="${esc(r.cookedG)}"></label>
+      <div class="calc-out" data-sums></div>
       <button class="btn primary block" data-save>Сохранить рецепт</button>
       ${orig ? '<button class="btn danger-text block" data-del>Удалить рецепт</button>' : ''}`;
+    sums();
     s.el.querySelector('[data-name]').addEventListener('input', (e) => (name = e.target.value));
-    s.el.querySelectorAll('[data-ig]').forEach((i) => i.addEventListener('change', () => { r.items[+i.dataset.ig].g = num(i.value); draw(); }));
+    s.el.querySelectorAll('[data-ig]').forEach((i) => i.addEventListener('input', () => { r.items[+i.dataset.ig].g = Math.max(0, num(i.value)); sums(); }));
     s.el.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => { r.items.splice(+b.dataset.rm, 1); draw(); }));
-    s.el.querySelector('[data-cooked]').addEventListener('change', (e) => { r.cookedG = e.target.value; draw(); });
+    s.el.querySelector('[data-cooked]').addEventListener('input', (e) => { r.cookedG = e.target.value; sums(); });
     s.el.querySelector('[data-add]').addEventListener('click', () => pickFood({
       title: 'Ингредиент', allowTools: false,
       onPick: (f) => { r.items.push({ foodId: f.id, name: f.name, kcal: f.kcal, p: f.p, f: f.f, c: f.c, g: 100 }); draw(); },
     }));
     s.el.querySelector('[data-save]').addEventListener('click', () => {
       if (!name.trim()) return toast('Введите название');
-      if (!r.items.length || !cooked) return toast('Добавьте ингредиенты');
+      const { tot, cooked, k } = total();
+      if (!r.items.length || !(cooked > 0)) return toast('Добавьте ингредиенты');
       saveFood({ id: orig && orig.id, name, kcal: tot.kcal * k, p: tot.p * k, f: tot.f * k, c: tot.c * k, src: 'recipe', recipe: r });
       s.close(); toast('Рецепт сохранён'); render();
     });
@@ -336,6 +374,7 @@ function backup() {
     <p class="muted small" data-lastb>${lastBackupText()}</p>
     <button class="btn primary block" data-export>Сохранить копию</button>
     <button class="btn ghost block" data-import>Восстановить из файла</button>
+    <button class="btn ghost block" data-back hidden></button>
     <h3>Память на телефоне</h3>
     <div class="storage-box" data-storage></div>`, { tall: true });
 
@@ -392,12 +431,35 @@ function backup() {
       const f = input.files[0];
       if (!f) return;
       if (!(await confirmSheet('Заменить все текущие данные данными из файла?', 'Заменить'))) return;
-      try {
-        await MediaStore.putThumbs(importData(await f.text())).catch(() => {});   // без превью чат всё равно откроется
-        toast('Данные восстановлены'); setTimeout(() => location.reload(), 600);
-      }
+      try { restore(await f.text(), true); }
       catch (e) { toast(e.message, 4000); }
     });
     input.click();
   });
+
+  // Возврат к данным, которые были до последнего восстановления
+  const back = s.el.querySelector('[data-back]');
+  MediaStore.getSafety().then((c) => {
+    if (!c || !back.isConnected) return;
+    back.hidden = false;
+    back.textContent = `Вернуть данные до восстановления (${prettyDate(todayKey(new Date(c.ts)))})`;
+    back.addEventListener('click', async () => {
+      if (await confirmSheet('Вернуть данные, которые были до восстановления из файла? Текущие заменятся.', 'Вернуть')) restore(c.json, false);
+    });
+  }).catch(() => {});
+}
+
+// Восстановление. keep — сначала сохранить текущие данные как запасную копию
+async function restore(text, keep) {
+  try {
+    if (keep) {
+      try { await MediaStore.putSafety(exportData()); }
+      catch { if (!(await confirmSheet('Не удалось сохранить запасную копию текущих данных. Всё равно заменить?', 'Заменить'))) return; }
+    }
+    const { thumbs, skipped } = importData(text);
+    await MediaStore.putThumbs(thumbs).catch(() => {});   // без превью чат всё равно откроется
+    if (!keep) await MediaStore.dropSafety().catch(() => {});
+    toast(skipped ? `Данные восстановлены. Пропущено повреждённых записей: ${skipped}` : 'Данные восстановлены', 4000);
+    setTimeout(() => location.reload(), skipped ? 2500 : 600);
+  } catch (e) { toast(e.message, 4000); }
 }

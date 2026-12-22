@@ -1,5 +1,5 @@
 // Вкладка «Тренер»: чат с Gemini о технике и питании.
-import { state, save } from './store.js';
+import { state, save, saveNow } from './store.js';
 import { icon } from './icons.js';
 import * as G from './gemini.js';
 import * as Agent from './agent.js';
@@ -10,7 +10,7 @@ import * as Running from './running.js';
 import * as Media from './media.js';
 import * as MediaStore from './mediastore.js';
 import { esc, todayKey, prettyDate, r0, toast, confirmSheet, sheet } from './util.js';
-import { isEn } from './i18n.js';
+import { isEn, tr } from './i18n.js';
 import * as Voice from './voice.js';
 
 let root = null;
@@ -22,6 +22,24 @@ let pending = [];            // вложения к следующему соо�
 const mediaParts = new Map(); // ts сообщения -> части с файлами (только в памяти, до перезапуска)
 const thumbCache = new Map(); // 'ts:i' -> data URL миниатюры из IndexedDB
 let thumbsMigrated = false;
+let stopper = null;          // AbortController текущего ответа — для «Остановить»
+const drafts = new Map();    // id чата -> { text, pending }: недописанное остаётся в своём чате
+
+function keepDraft() {
+  const inp = root && root.querySelector('.composer [data-input]');
+  const text = inp ? inp.value : '';
+  if (!state.chatId) return;
+  if (text.trim() || pending.length) drafts.set(state.chatId, { text, pending });
+  else drafts.delete(state.chatId);
+}
+function showDraft() {
+  const d = drafts.get(state.chatId) || { text: '', pending: [] };
+  drafts.delete(state.chatId);
+  pending = d.pending;
+  const inp = root && root.querySelector('.composer [data-input]');
+  if (inp) inp.value = d.text;
+  if (proxy) { proxy.value = ''; proxyBase = ''; }
+}
 
 // Переносим старые base64-превью из localStorage в IndexedDB, чтобы не забивать 5 МБ лимит Safari
 function migrateThumbs() {
@@ -249,7 +267,7 @@ async function nameChat(chat) {
 // Пустые чаты, из которых ушли, не копятся в списке
 function dropEmpty(keepId) {
   const before = state.chats.length;
-  state.chats = state.chats.filter((c) => c.msgs.length || c.id === keepId || busy === c.id);
+  state.chats = state.chats.filter((c) => c.msgs.length || c.id === keepId || busy === c.id || drafts.has(c.id));
   return before !== state.chats.length;
 }
 function newChat() {
@@ -267,8 +285,9 @@ function cur() {
   return state.chats.find((c) => c.id === state.chatId) || state.chats[0] || newChat();
 }
 function openChat(id) {
+  keepDraft();
   dropEmpty(id);
-  state.chatId = id; pending = []; save(); render(true);
+  state.chatId = id; save(); showDraft(); render(true);
 }
 function deleteMedia(c) {
   for (const m of c.msgs) {
@@ -287,7 +306,8 @@ async function deleteChat(id) {
   if (c.msgs.length && !(await confirmSheet(`Удалить чат «${c.title}»? Сообщения и прикреплённые файлы удалятся.`, 'Удалить чат'))) return false;
   deleteMedia(c);
   state.chats = state.chats.filter((x) => x.id !== id);
-  if (state.chatId === id) state.chatId = state.chats[0] ? state.chats[0].id : null;
+  drafts.delete(id);
+  if (state.chatId === id) { state.chatId = state.chats[0] ? state.chats[0].id : null; showDraft(); }
   save();
   return true;
 }
@@ -361,7 +381,7 @@ function renameInline(row, id, redraw) {
 function startNew() {
   const c = cur();
   if (!c.msgs.length) { toast('Это уже новый чат'); return; }
-  newChat(); pending = []; render(true);
+  keepDraft(); newChat(); showDraft(); render(true);
 }
 // Меню текущего чата: переименовать, удалить
 function chatMenu() {
@@ -401,6 +421,16 @@ function md(text) {
   const closeList = () => { if (inList) { html += '</ul>'; inList = false; } };
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
+    // Блок кода ``` ... ``` — и записанный в одну строку
+    const one = raw.match(/^\s*```(.+?)```\s*$/);
+    if (one) { closeList(); html += `<pre><code>${one[1].trim()}</code></pre>`; continue; }
+    if (/^\s*```/.test(raw)) {
+      closeList();
+      const code = [];
+      for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) code.push(lines[i]);
+      html += `<pre><code>${code.join('\n')}</code></pre>`;
+      continue;
+    }
     // Таблица Markdown: строка с | + строка-разделитель | --- | --- |
     if (raw.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) {
       closeList();
@@ -589,7 +619,8 @@ export function render(el, switched) {
         ${['Как правильно делать румынскую тягу?', 'Чем добрать 150 г белка за день?', 'Почему не растёт жим лёжа?'].map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}
       </div>`}
       ${msgs.map((m, idx) => `<div class="msg ${m.role}">${mediaHtml(m)}${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : md(m.text)}${actionsHtml(m, msgs)}${msgFootHtml(m, idx === msgs.length - 1, typing)}</div>`).join('')}
-      ${typing ? (streamText ? `<div class="msg model streaming" data-stream>${md(streamText)}</div>` : '<div class="msg model typing" data-stream><span></span><span></span><span></span></div>') : ''}
+      ${typing ? (streamText ? `<div class="msg model streaming" data-stream>${md(streamText)}</div>` : '<div class="msg model typing" data-stream><span></span><span></span><span></span></div>') + `<button class="chat-act" data-stopans>${icon('stop')} Остановить</button>` : ''}
+      ${!typing && unanswered(chat) ? `<div class="no-reply"><span>Тренер не ответил</span><button class="chat-act" data-again>${icon('refresh')} Повторить</button><button class="chat-act" data-takeback>${icon('edit')} Изменить</button></div>` : ''}
     </div>`;
   const composerHtml = `
     <div class="composer">
@@ -626,11 +657,15 @@ export function render(el, switched) {
     if (m) copyText(m.text);
   }));
   root.querySelectorAll('[data-retry]').forEach((b) => b.addEventListener('click', () => retryLast(b.dataset.retry)));
+  const on = (sel, fn) => { const b = root.querySelector(sel); b && b.addEventListener('click', fn); };
+  on('[data-stopans]', () => stopper && stopper.abort());
+  on('[data-again]', () => { if (ready()) answer(cur()); });
+  on('[data-takeback]', takeBack);
   root.querySelectorAll('[data-undo]').forEach((b) => b.addEventListener('click', async () => {
     const m = cur().msgs.find((x) => String(x.ts) === b.dataset.undo);
     if (!m || !(await confirmSheet('Отменить все изменения из этого ответа?', 'Отменить изменения'))) return;
     if (Agent.undo(m.ts)) { m.undone = true; save(); toast('Изменения отменены'); }
-    else toast('Отменить нельзя: после этого данные менялись вручную', 3500);
+    else toast('Отменить нельзя: вы уже изменили эти же записи', 3500);
     rerender();
   }));
   const at = keepAt;
@@ -675,7 +710,8 @@ function loadThumbs() {
 
 function msgFootHtml(m, isLast, typing) {
   if (m.role !== 'model') return '';
-  return `<div class="msg-foot">
+  const note = m.stopped ? 'Ответ остановлен' : m.cut ? (isLast ? 'Ответ оборвался — нажмите «Повторить»' : 'Ответ оборвался') : '';
+  return `${note ? `<p class="msg-cut">${tr(note)}</p>` : ''}<div class="msg-foot">
     <button class="mf-btn" data-copy="${m.ts}" aria-label="Скопировать">${icon('copy')}</button>
     ${isLast && !typing ? `<button class="mf-btn" data-retry="${m.ts}" aria-label="Повторить">${icon('refresh')}</button>` : ''}
   </div>`;
@@ -729,16 +765,20 @@ function drawPending() {
 
 async function attach() {
   const files = await Media.pickFiles();
-  for (const f of files.slice(0, 6 - pending.length)) {
+  const list = pending;            // файлы остаются в том чате, где их выбрали
+  const free = Math.max(0, 6 - list.length);
+  if (files.length > free) toast('В одном сообщении — не больше 6 вложений', 3500);
+  for (const f of files.slice(0, free)) {
     const slot = { loading: true };
-    pending.push(slot); drawPending();
+    list.push(slot); drawPending();
     try {
       const prepared = await Media.prepare(f);
       // байты читаем сразу, пока iOS держит выбранный файл доступным
       const data = await f.arrayBuffer();
       Object.assign(slot, prepared, { loading: false, file: { data, name: f.name, type: f.type } });
     } catch (e) {
-      pending.splice(pending.indexOf(slot), 1);
+      const at = list.indexOf(slot);
+      if (at >= 0) list.splice(at, 1);
       toast(e.message, 4000);
     }
     drawPending();
@@ -749,7 +789,7 @@ function actionsHtml(m, msgs) {
   if (!m.actions || !m.actions.length) return '';
   const last = msgs.filter((x) => x.actions && x.actions.length).pop() === m;
   return `<div class="actions">${m.actions.map((a) => `<div>${esc(a)}</div>`).join('')}
-    ${m.undone ? '<p class="undone">Изменения отменены</p>' : last && Agent.canUndo(m.ts) ? `<button class="undo" data-undo="${m.ts}">${icon('undo')} Отменить</button>` : ''}</div>`;
+    ${m.undone ? `<p class="undone">${tr('Изменения отменены')}</p>` : last && Agent.canUndo(m.ts) ? `<button class="undo" data-undo="${m.ts}">${icon('undo')} ${tr('Отменить')}</button>` : ''}</div>`;
 }
 
 // Обновляет «живой» пузырь ответа во время стриминга без полной перерисовки чата
@@ -772,36 +812,41 @@ function updateStream(chat, text) {
 }
 
 // Диалог с Gemini: модель может вызывать функции приложения, мы их выполняем и возвращаем результат
-async function ask(history, contextText, onDelta) {
-  const contents = history.slice(-30).map((m) => {
+async function ask(history, contextText, onDelta, signal) {
+  const contents = [];
+  for (const m of history.slice(-30)) {
     const parts = [];
     if (mediaParts.has(m.ts)) parts.push(...mediaParts.get(m.ts));
     else if (m.media && m.media.length) parts.push({ text: `[Ранее были вложения: ${m.media.map((a) => a.label).join(', ')} — сейчас они недоступны]` });
     // пустой текст Gemini не принимает (сообщение из одних вложений)
     if (m.text && m.text.trim()) parts.push({ text: m.text });
     if (!parts.length) parts.push({ text: m.role === 'user' ? '(вложение)' : '…' });
-    return { role: m.role, parts };
-  });
+    // Если подряд идут два сообщения одной роли (напр. после частичного сбоя), склеиваем их для API
+    const prev = contents[contents.length - 1];
+    if (prev && prev.role === m.role) prev.parts.push(...parts);
+    else contents.push({ role: m.role, parts });
+  }
   const actions = [];
   const tag = Date.now();
   let snapped = false;
   try {
     for (let step = 0; step < 8; step++) {
       onDelta && onDelta('');
-      const content = await G.generateWithTools({
+      const { content, cut } = await G.generateWithTools({
         system: Agent.systemPrompt(contextText), contents, tools: Agent.TOOLS, temperature: 0.4,
-        onText: onDelta,
+        onText: onDelta, signal,
       });
       contents.push(content); // ответ модели целиком, вместе с подписями мыслей
       const calls = content.parts.filter((p) => p.functionCall);
       if (!calls.length) {
         const text = content.parts.filter((p) => p.text && !p.thought).map((p) => p.text).join('').trim();
-        return { text: text || (actions.length ? 'Готово.' : '…'), actions, tag };
+        return { text: text || (actions.length ? 'Готово.' : '…'), actions, tag, cut };
       }
       onDelta && onDelta('');
       const responses = [];
       const changes = calls.some((p) => Agent.isMutating(p.functionCall.name));
-      if (changes) { snapped ? Agent.checkManual(tag) : Agent.snapshot(tag); snapped = true; }
+      if (signal && signal.aborted) throw Object.assign(new Error('Ответ остановлен'), { stopped: true });
+      if (changes) { Agent.snapshot(tag); snapped = true; }
       for (const { functionCall: fc } of calls) {
         const out = Agent.runTool(fc.name, fc.args);
         if (out.actions) actions.push(...out.actions);
@@ -815,39 +860,96 @@ async function ask(history, contextText, onDelta) {
     // Откатываем начатое, чтобы повтор вопроса не записал всё дважды. Но если за это время вы сами
     // что-то записали, откат стёр бы и ваше — тогда оставляем как есть и показываем, что сделано.
     if (snapped && !Agent.undo(tag) && actions.length) {
-      return { text: `Не получилось закончить ответ (${e.message}). Но часть уже записана — проверьте список ниже.`, actions, tag, failed: true };
+      return { text: `Не получилось закончить ответ: ${e.message}. Но часть уже записана — проверьте список ниже.`, actions, tag, failed: true };
     }
+    e.snapped = snapped;
     throw e;
   }
 }
 
-async function retryLast(tsStr) {
-  if (busy) return toast(busy === cur().id ? 'Тренер ещё отвечает' : 'Тренер отвечает в другом чате — подождите');
-  if (!G.hasKey()) return toast('Добавьте ключ Gemini в «Ещё» → «Настройки»', 3500);
+// Можно ли сейчас спрашивать тренера
+function ready() {
+  if (busy) { toast(busy === cur().id ? 'Тренер ещё отвечает' : 'Тренер отвечает в другом чате — подождите'); return false; }
+  if (!G.hasKey()) { toast('Добавьте ключ Gemini в «Ещё» → «Настройки»', 3500); return false; }
+  return true;
+}
+// Последнее сообщение — ваше, а ответа нет: сбой, «Остановить» или приложение закрыли раньше времени
+const unanswered = (chat) => busy !== chat.id && chat.msgs.length > 0 && chat.msgs[chat.msgs.length - 1].role === 'user';
+
+// Файлы вложений после перезапуска достаём из памяти телефона, чтобы вопрос ушёл вместе с ними
+async function restoreMedia(m) {
+  if (!m || !m.media || !m.media.length || mediaParts.has(m.ts)) return;
+  const parts = [];
+  for (const [i, a] of m.media.entries()) {
+    if (!a.saved) continue;
+    try {
+      const r = await MediaStore.get(`${m.ts}:${i}`);
+      if (r && r.data) parts.push(...(await Media.prepare(new File([r.data], r.name || 'file', { type: r.type || '' }))).parts);
+    } catch { /* файл недоступен — спросим без него */ }
+  }
+  if (parts.length) mediaParts.set(m.ts, parts);
+}
+
+// Спросить тренера по переписке чата. prev — прежний ответ, который переписываем («Повторить»).
+// Вопрос никогда не пропадает: при сбое он остаётся в чате с кнопкой «Повторить».
+async function answer(chat, prev = null) {
+  busy = chat.id; retrying = prev; streamText = '';
+  const ctl = stopper = new AbortController();
+  render();
+  const history = prev ? chat.msgs.filter((m) => m !== prev) : chat.msgs;
+  let ok = false, fail = null;
+  try {
+    await restoreMedia(history[history.length - 1]);
+    const r = await ask(history, state.settings.shareContext ? contextText() : '', (txt) => updateStream(chat, txt), ctl.signal);
+    if (prev && !r.failed) chat.msgs = chat.msgs.filter((m) => m !== prev);
+    chat.msgs.push({ role: 'model', text: r.text, ts: r.tag, actions: r.actions.length ? r.actions : undefined, cut: r.cut || undefined });
+    chat.ts = Date.now();
+    ok = true;
+  } catch (e) {
+    fail = e;
+    // остановили посреди ответа: то, что уже написано, оставляем
+    if (e.stopped && !prev && !e.snapped && streamText.trim()) {
+      chat.msgs.push({ role: 'model', text: streamText.trim(), ts: Date.now(), stopped: true });
+      chat.ts = Date.now();
+    }
+  }
+  busy = null; retrying = null; streamText = ''; stopper = null;
+  save();
+  const here = cur() === chat;
+  if (ok && !chat.named && !chat.aiTitle) nameChat(chat);
+  if (ok && !here) toast(`Тренер ответил в чате «${chat.title}»`, 3000);
+  if (fail && !fail.stopped) toast(here ? fail.message : `Тренер не ответил в чате «${chat.title}»: ${fail.message}`, 4500);
+  if (root.isConnected) rerender();
+}
+
+function retryLast(tsStr) {
+  if (!ready()) return;
   const chat = cur();
   const prev = chat.msgs[chat.msgs.length - 1];
   if (!prev || prev.role !== 'model' || String(prev.ts) !== String(tsStr)) return;
   if (prev.actions && prev.actions.length && !prev.undone) return toast('Сначала отмените изменения этого ответа', 3000);
   // Прежний ответ только прячем и заменяем, когда готов новый: закроете приложение — он останется
-  busy = chat.id; retrying = prev; streamText = ''; render();
-  try {
-    const r = await ask(chat.msgs.slice(0, -1), state.settings.shareContext ? contextText() : '', (txt) => updateStream(chat, txt));
-    if (!r.failed) chat.msgs = chat.msgs.filter((m) => m !== prev);
-    chat.msgs.push({ role: 'model', text: r.text, ts: r.tag, actions: r.actions.length ? r.actions : undefined });
-    chat.ts = Date.now();
-  } catch (e) {
-    toast(e.message, 4000);
-  }
-  busy = null; retrying = null; streamText = ''; save();
-  if (root.isConnected) rerender();
+  answer(chat, prev);
+}
+
+// «Изменить» у вопроса без ответа: текст возвращается в поле ввода
+function takeBack() {
+  const chat = cur(), m = chat.msgs[chat.msgs.length - 1];
+  if (busy || !m || m.role !== 'user') return;
+  const inp = root.querySelector('.composer [data-input]');
+  if (inp.value.trim() || pending.length) return toast('Сначала отправьте или очистите то, что в поле ввода', 3500);
+  if (m.media && m.media.length) return toast('С вложениями — нажмите «Повторить»', 3500);
+  chat.msgs.pop();
+  save(); render();
+  inp.value = m.text; syncComposer();
 }
 
 async function send(text) {
   text = (text || '').trim();
-  if (busy) return toast(busy === cur().id ? 'Тренер ещё отвечает' : 'Тренер отвечает в другом чате — подождите');
+  if (busy) return ready();
   if (pending.some((a) => a.loading)) return toast('Подождите, файл ещё обрабатывается');
   if (!text && !pending.length) return;
-  if (!G.hasKey()) return toast('Добавьте ключ Gemini в «Ещё» → «Настройки»', 3500);
+  if (!ready()) return;
   const files = pending;
   const size = files.reduce((a, f) => a + f.parts.reduce((b, p) => b + (p.inline_data ? p.inline_data.data.length : 0), 0), 0);
   if (size > 18 * 1024 * 1024) return toast('Вложения слишком большие для одного сообщения — отправьте по одному', 4000);
@@ -855,10 +957,11 @@ async function send(text) {
   const ts = Date.now();
   if (files.length) mediaParts.set(ts, files.flatMap((f) => f.parts));
   files.forEach((f, i) => { if (f.thumb) thumbCache.set(`${ts}:${i}`, f.thumb); });
-  chat.msgs.push({
+  const msg = {
     role: 'user', text: text || 'Посмотри вложение.', ts,
     media: files.length ? files.map((f) => ({ kind: f.kind, label: f.label, hasThumb: !!f.thumb })) : undefined,
-  });
+  };
+  chat.msgs.push(msg);
   if (!chat.named && chat.msgs.filter((m) => m.role === 'user').length === 1) chat.title = autoTitle(text || (files[0] && files[0].label));
   chat.ts = ts;
   pending = [];
@@ -866,38 +969,18 @@ async function send(text) {
   if (inp) { inp.value = ''; inp.style.height = 'auto'; }
   if (proxy) { proxy.value = ''; proxyBase = ''; }
   if (Voice.active()) Voice.cancel();
-  busy = chat.id; streamText = ''; save(); render(); syncComposer();
-  // Сохраняем оригиналы и превью в IndexedDB, чтобы localStorage не переполнялся
-  const msg = chat.msgs[chat.msgs.length - 1];
+  saveNow();                       // вопрос не потеряется, даже если приложение сразу закроют
+  keepFiles(files, msg);
+  answer(chat);
+  syncComposer();
+}
+// Сохраняем оригиналы и превью в IndexedDB, чтобы localStorage не переполнялся
+async function keepFiles(files, msg) {
   for (const [i, f] of files.entries()) {
-    if (f.thumb) MediaStore.put(`t:${ts}:${i}`, f.thumb).catch(() => {});
+    if (f.thumb) MediaStore.put(`t:${msg.ts}:${i}`, f.thumb).catch(() => {});
     if (!f.file) continue;
-    try { await MediaStore.put(`${ts}:${i}`, f.file); msg.media[i].saved = true; }
+    try { await MediaStore.put(`${msg.ts}:${i}`, f.file); msg.media[i].saved = true; }
     catch (e) { toast('Файл не сохранился на телефоне: ' + ((e && e.message) || 'нет места'), 4000); }
   }
-  save();
-  try {
-    const r = await ask(chat.msgs, state.settings.shareContext ? contextText() : '', (txt) => updateStream(chat, txt));
-    chat.msgs.push({ role: 'model', text: r.text, ts: r.tag, actions: r.actions.length ? r.actions : undefined });
-    chat.ts = Date.now();
-  } catch (e) {
-    chat.msgs.pop();
-    mediaParts.delete(ts);
-    files.forEach((f, i) => {
-      thumbCache.delete(`${ts}:${i}`);
-      MediaStore.del(`${ts}:${i}`).catch(() => {});
-      MediaStore.del(`t:${ts}:${i}`).catch(() => {});
-    });
-    toast(e.message, 4000);
-    busy = null; streamText = ''; save();
-    if (cur() === chat) {
-      pending = files;                // вложения возвращаем, чтобы можно было отправить ещё раз
-      if (root.isConnected) { rerender(); root.querySelector('[data-input]').value = text; syncComposer(); }
-    } else if (root.isConnected) rerender();
-    return;
-  }
-  busy = null; streamText = ''; save();
-  if (!chat.named && !chat.aiTitle) nameChat(chat);
-  if (cur() !== chat) toast(`Тренер ответил в чате «${chat.title}»`, 3000);
-  if (root.isConnected) rerender();
+  if (files.length) save();
 }

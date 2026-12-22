@@ -2,12 +2,12 @@
 import { state, save } from './store.js';
 import { icon } from './icons.js';
 import { BASE_FOODS } from './foods.js';
-import { trName } from './i18n.js';
+import { tr, trName } from './i18n.js';
 import { streakButton, openStreak } from './streak.js';
 import * as G from './gemini.js';
 import {
   esc, uid, todayKey, parseKey, shiftKey, prettyDate, shortDate, num, r0, r1, fmt1,
-  sheet, toast, pickPhoto, fileToJpegBase64, drawScaled, vibrate, bindSwipe, swipeBusy,
+  sheet, toast, fetchJson, pickPhoto, fileToJpegBase64, drawScaled, vibrate, bindSwipe, swipeBusy,
 } from './util.js';
 
 export const MEALS = [
@@ -36,7 +36,7 @@ export function dayTotals(key) {
 }
 export function addEntryOn(dateKey, meal, food, g, extra = {}) {
   const v = calc(food, g);
-  const e = { id: uid(), meal, foodId: food.id, name: food.name, g, ...v, t: Date.now(), ...extra };
+  const e = { id: uid(), meal, foodId: food.id, name: food.name, g, ...v, t: Date.now(), ...(food.src === 'ai' ? { approx: true } : {}), ...extra };
   (state.diary[dateKey] ||= []).push(e);
   save();
   return e;
@@ -88,9 +88,12 @@ function recentFoods(meal) {
   for (const d of days) {
     for (const e of [...state.diary[d]].reverse()) {
       if (meal && e.meal !== meal) continue;
-      if (seen.has(e.foodId)) continue;
-      seen.add(e.foodId);
-      const f = foodById(e.foodId);
+      let f = foodById(e.foodId);
+      // оценки Gemini в базе не лежат — собираем их прямо из записи
+      if (!f && e.approx && e.g > 0) f = { id: 'ai:' + e.name, name: e.name, src: 'ai', kcal: e.kcal / e.g * 100, p: e.p / e.g * 100, f: e.f / e.g * 100, c: e.c / e.g * 100 };
+      const k = f ? f.id : e.foodId;
+      if (seen.has(k)) continue;
+      seen.add(k);
       if (f) out.push({ food: f, lastG: e.g });
       if (out.length >= 15) return out;
     }
@@ -164,9 +167,10 @@ function animateFrom(old) {
 
   const tween = [];
   numbers().forEach((b, k) => {
-    if (k === '|0' && root.querySelector('.ring-text span').textContent !== old.side) return;   // «осталось» ↔ «сверх нормы»
+    // подпись до перерисовки уже переведена, новая — ещё нет: сравниваем переведённые
+    if (k === '|0' && tr(root.querySelector('.ring-text span').textContent) !== tr(old.side)) return;   // «осталось» ↔ «сверх нормы»
     const from = old.nums.get(k) || 0, end = firstNum(b);
-    if (from !== end) tween.push({ b, from, end, text: b.textContent });
+    if (from !== end) tween.push({ b, from, end, text: tr(b.textContent) });
   });
   if (!tween.length) return;
   const draw = (p) => tween.forEach((t) => { t.b.textContent = p < 1 ? t.text.replace(/\d+/, Math.round(t.from + (t.end - t.from) * p)) : t.text; });
@@ -183,7 +187,8 @@ function animateFrom(old) {
 
 // ---------- Экран ----------
 export function render(el) {
-  root = el || root;
+  // дневник могли ещё не открывать (запуск с другой вкладки, фото еды из «Ещё»)
+  root = el || root || document.querySelector('.view[data-view="food"]');
   const old = snapshot();
   const goal = state.profile;
   const t = dayTotals(day);
@@ -341,10 +346,11 @@ function openEntry(id) {
   const list = state.diary[day] || [];
   const e = list.find((x) => x.id === id);
   if (!e) return;
+  // считаем от самой записи, а не от продукта: его могли с тех пор поправить, а история меняться не должна
   const food = foodById(e.foodId);
-  const per100 = food || (e.g > 0
+  const per100 = { servingG: food && food.servingG, ...(e.g > 0
     ? { kcal: (e.kcal / e.g) * 100, p: (e.p / e.g) * 100, f: (e.f / e.g) * 100, c: (e.c / e.g) * 100 }
-    : { kcal: 0, p: 0, f: 0, c: 0 });
+    : food || { kcal: 0, p: 0, f: 0, c: 0 }) };
   const s = sheet(`
     <h2>${esc(e.name)}</h2>
     ${amountBlock(per100, e.g)}
@@ -399,13 +405,22 @@ function askAmount(meal, food, g) {
   s.el.querySelector('[data-ok]').addEventListener('click', () => {
     const grams = num(s.el.querySelector('[data-g]').value);
     if (grams <= 0) return toast('Введите граммы');
-    addEntry(meal, food, grams);
-    vibrate(); s.close(); render(); toast('Добавлено');
+    const d = day, e = addEntry(meal, food, grams);
+    vibrate(); s.close(); render(); toastAdded('Добавлено', d, [e.id]);
+  });
+}
+// «Добавлено» с кнопкой «Отменить»
+function toastAdded(text, d, ids) {
+  const added = new Set(ids);
+  toast(text, 5000, {
+    action: 'Отменить',
+    onAction: () => { state.diary[d] = (state.diary[d] || []).filter((e) => !added.has(e.id)); save(); render(); },
   });
 }
 
 // ---------- Добавление ----------
 // Универсальный выбор продукта (используется и для рецептов)
+const aiCache = new Map();    // оценки Gemini из «Недавних»
 const offCache = new Map();   // продукты, найденные в Open Food Facts, до сохранения в базу
 
 export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat }) {
@@ -448,11 +463,11 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
   const list = s.el.querySelector('[data-list]');
   const q = s.el.querySelector('[data-q]');
   const mini = compactSheet(s.el, list, q, () => updBar());
-  const getFood = (id) => foodById(id) || offCache.get(id);
+  const getFood = (id) => foodById(id) || offCache.get(id) || aiCache.get(id);
   const defG = (f, g) => g || f.servingG || 100;
 
   const row = (f, g) => `<button class="food-row" data-id="${esc(f.id)}" ${g ? `data-lastg="${g}"` : ''}>
-      <span class="fr-name">${esc(f.name)}${f.src === 'recipe' ? ' <em class="tag">рецепт</em>' : f.src !== 'base' ? ' <em class="tag">моё</em>' : ''}</span>
+      <span class="fr-name">${esc(f.name)}${f.src === 'recipe' ? ' <em class="tag">рецепт</em>' : f.src === 'ai' ? ' <em class="tag">≈</em>' : f.src !== 'base' ? ' <em class="tag">моё</em>' : ''}</span>
       <span class="fr-meta">${r0(f.kcal)} ккал · Б: ${fmt1(f.p)} Ж: ${fmt1(f.f)} У: ${fmt1(f.c)}${g ? ` · было ${r0(g)} г` : ''}</span>
     </button>`;
   // Строка с «+»: отметить продукт (порция — прошлая, порция с упаковки или 100 г)
@@ -460,7 +475,7 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
     const on = sel.get(f.id), g = on ? on.g : defG(f, g0), v = calc(f, g);
     return `<div class="food-row has-qa${on ? ' sel' : ''}" data-row="${esc(f.id)}">
       <button class="fr-main" data-id="${esc(f.id)}" data-lastg="${g}">
-        <span class="fr-name">${esc(f.name)}${f.src === 'recipe' ? ' <em class="tag">рецепт</em>' : f.src === 'off' ? ' <em class="tag">OFF</em>' : f.src !== 'base' ? ' <em class="tag">моё</em>' : ''}</span>
+        <span class="fr-name">${esc(f.name)}${f.src === 'recipe' ? ' <em class="tag">рецепт</em>' : f.src === 'off' ? ' <em class="tag">OFF</em>' : f.src === 'ai' ? ' <em class="tag">≈</em>' : f.src !== 'base' ? ' <em class="tag">моё</em>' : ''}</span>
         <span class="fr-meta"><b class="qa-g">${r0(g)} г</b> · ${r0(v.kcal)} ккал · Б: ${fmt1(v.p)} Ж: ${fmt1(v.f)} У: ${fmt1(v.c)}</span>
       </button>
       <button class="qa-btn${on ? ' ok' : ''}" data-qa="${esc(f.id)}" data-g="${g}" aria-label="Отметить ${r0(g)} г">${icon('plus', 'qa-plus')}${icon('check', 'qa-check')}</button>
@@ -537,6 +552,7 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
     const text = q.value.trim();
     if (!text) {
       const rec = recentFoods(meal);
+      rec.forEach((r) => r.food.src === 'ai' && aiCache.set(r.food.id, r.food));
       const mine = Object.values(state.foods).filter((f) => !rec.some((r) => r.food.id === f.id)).slice(0, 30);
       list.innerHTML = (rec.length ? `<h3>Недавние${multi ? '<small>«+» — отметить, затем добавить всё разом</small>' : ''}</h3>${rec.map((r) => R(r.food, r.lastG)).join('')}` : '') +
         (mine.length ? `<h3>Мои продукты</h3>${mine.map((f) => R(f)).join('')}` : '') +
@@ -624,12 +640,9 @@ function openAdd(meal) {
     multi: {
       add: (f, g) => addEntry(meal, f, g),
       done: (n) => {
-        const added = new Set((state.diary[d] || []).filter((e) => !before.has(e.id)).map((e) => e.id));
+        const added = (state.diary[d] || []).filter((e) => !before.has(e.id)).map((e) => e.id);
         render(); vibrate();
-        toast(`Добавлено в «${mealName(meal)}»: ${n}`, 5000, {
-          action: 'Отменить',
-          onAction: () => { state.diary[d] = (state.diary[d] || []).filter((e) => !added.has(e.id)); save(); render(); },
-        });
+        toastAdded(`Добавлено в «${mealName(meal)}»: ${n}`, d, added);
       },
     },
   });
@@ -680,7 +693,9 @@ export function customFood({ data = {}, onSaved, title = 'Свой продук�
     </div>
     <p class="hint" data-check></p>
     <button class="btn primary block" data-save>Сохранить продукт</button>
-    <button class="btn ghost block" data-close>Отмена</button>`);
+    <button class="btn ghost block" data-close>Отмена</button>`, { guard: () => dirty });
+  let dirty = false;
+  s.el.addEventListener('input', () => { dirty = true; });
   const get = (k) => s.el.querySelector(`[data-f="${k}"]`).value;
   // Проверка: 4·Б + 9·Ж + 4·У должно быть близко к калориям — ловит ошибки распознавания
   const check = () => {
@@ -723,8 +738,8 @@ function capturePhoto({ title = 'Фото этикетки', hint = 'Табли�
     s.el.querySelector('[data-gallery]').addEventListener('click', async () => {
       const file = await pickPhoto();
       if (!file) return;
-      const b64 = await fileToJpegBase64(file, max);
-      finish(b64); s.close();
+      try { finish(await fileToJpegBase64(file, max)); s.close(); }
+      catch (e) { toast(e.message, 3500); }
     });
     s.el.querySelector('[data-shot]').addEventListener('click', () => {
       if (!stream || !video.videoWidth) return;
@@ -733,7 +748,7 @@ function capturePhoto({ title = 'Фото этикетки', hint = 'Табли�
       const b64 = drawScaled(video, video.videoWidth, video.videoHeight, max, 0.9).split(',')[1];
       setTimeout(() => { finish(b64); s.close(); }, 180);
     });
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false })
+    (navigator.mediaDevices ? navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }) : Promise.reject(new Error('нет доступа')))
       .then((st) => {
         if (done) return st.getTracks().forEach((t) => t.stop());
         stream = st;
@@ -752,13 +767,25 @@ function capturePhoto({ title = 'Фото этикетки', hint = 'Табли�
   });
 }
 
+// Окно ожидания с «Отмена». closed() — пользователь закрыл его, результат уже не нужен
+function waiting(text) {
+  let done = false, gone = false;
+  const s = sheet(`<div class="loading"><div class="spinner"></div><p>${text}</p></div><button class="btn ghost block" data-close>Отмена</button>`,
+    { onClose: () => { if (!done) gone = true; } });
+  return { close: () => { done = true; s.close(); }, closed: () => gone };
+}
+const retryToast = (e, again) => toast(e.message, 8000, { action: 'Повторить', onAction: again });
+
 async function labelFlow(onPick, barcode) {
   if (!G.hasKey()) return toast('Сначала добавьте ключ Gemini в «Ещё» → «Настройки»', 3500);
   const b64 = await capturePhoto();
-  if (!b64) return;
-  const wait = sheet('<div class="loading"><div class="spinner"></div><p>Читаю этикетку…</p></div>');
+  if (b64) readLabel(b64, onPick, barcode);
+}
+async function readLabel(b64, onPick, barcode) {
+  const wait = waiting('Читаю этикетку…');
   try {
     const r = await G.readLabel(b64);
+    if (wait.closed()) return;
     wait.close();
     customFood({
       title: 'Проверьте цифры',
@@ -767,8 +794,9 @@ async function labelFlow(onPick, barcode) {
       onSaved: onPick,
     });
   } catch (e) {
+    if (wait.closed()) return;
     wait.close();
-    toast(e.message, 4000);
+    retryToast(e, () => readLabel(b64, onPick, barcode));
   }
 }
 
@@ -824,10 +852,10 @@ async function barcodeFlow(onPick) {
 async function lookupBarcode(code, onPick) {
   const mine = Object.values(state.foods).find((f) => f.barcode === code);
   if (mine) return onPick(mine);
-  const wait = sheet('<div class="loading"><div class="spinner"></div><p>Ищу продукт…</p></div>');
+  const wait = waiting('Ищу продукт…');
   try {
-    const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_cs,product_name_uk,brands,nutriments,serving_quantity`);
-    const data = await res.json();
+    const data = await fetchJson(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_cs,product_name_uk,brands,nutriments,serving_quantity`) || {};
+    if (wait.closed()) return;
     wait.close();
     const p = data.product;
     const n = p && p.nutriments;
@@ -848,14 +876,17 @@ async function lookupBarcode(code, onPick) {
       notFound(code, onPick);
     }
   } catch {
+    if (wait.closed()) return;
     wait.close();
-    notFound(code, onPick, 'Нет связи с Open Food Facts.');
+    notFound(code, onPick, 'Open Food Facts сейчас не отвечает.', true);
   }
 }
-function notFound(code, onPick, why = 'Этого штрих-кода нет в базах.') {
-  const s = sheet(`<h2>Не найдено</h2><p class="muted">${why} Сфоткайте таблицу КБЖУ — продукт сохранится вместе со штрих-кодом, и в следующий раз найдётся сразу.</p>
-    <button class="btn primary block" data-photo>${icon('camera')} Сфоткать этикетку</button>
+function notFound(code, onPick, why = 'Этого штрих-кода нет в базах.', again = false) {
+  const s = sheet(`<h2>${again ? 'Нет ответа' : 'Не найдено'}</h2><p class="muted">${why} Сфоткайте таблицу КБЖУ — продукт сохранится вместе со штрих-кодом, и в следующий раз найдётся сразу.</p>
+    ${again ? '<button class="btn primary block" data-again>Попробовать ещё раз</button>' : ''}
+    <button class="btn ${again ? 'ghost' : 'primary'} block" data-photo>${icon('camera')} Сфоткать этикетку</button>
     <button class="btn ghost block" data-manual>Ввести вручную</button>`);
+  again && s.el.querySelector('[data-again]').addEventListener('click', () => { s.close(); lookupBarcode(code, onPick); });
   s.el.querySelector('[data-photo]').addEventListener('click', () => { s.close(); labelFlow(onPick, code); });
   s.el.querySelector('[data-manual]').addEventListener('click', () => { s.close(); customFood({ data: { barcode: code }, onSaved: onPick }); });
 }
@@ -864,7 +895,7 @@ async function searchOFF(text, list, row, isFresh) {
   list.innerHTML = '<div class="loading"><div class="spinner"></div><p>Ищу в Open Food Facts…</p></div>';
   try {
     const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(text)}&search_simple=1&json=1&page_size=25&fields=code,product_name,brands,nutriments,serving_quantity`;
-    const data = await (await fetch(url)).json();
+    const data = await fetchJson(url) || {};
     if (!isFresh()) return;
     const items = (data.products || []).filter((p) => p.product_name && p.nutriments && p.nutriments['energy-kcal_100g'] != null);
     if (!items.length) { list.innerHTML = '<p class="muted center">Ничего не нашлось. Попробуйте фото этикетки.</p>'; return; }
@@ -880,23 +911,23 @@ async function searchOFF(text, list, row, isFresh) {
       list.insertAdjacentHTML('beforeend', row(f));
     }
   } catch {
-    if (isFresh()) list.innerHTML = '<p class="muted center">Нет связи с Open Food Facts.</p>';
+    if (isFresh()) list.innerHTML = '<p class="muted center">Open Food Facts сейчас не отвечает.</p>';
   }
 }
 
 // ---------- Оценка через Gemini (текст или фото) ----------
-function textFlow(meal) {
+function textFlow(meal, before = '') {
   if (!G.hasKey()) return toast('Сначала добавьте ключ Gemini в «Ещё» → «Настройки»', 3500);
   const s = sheet(`
     <h2>Описать, что съели</h2>
     <p class="muted small">Gemini оценит КБЖУ приблизительно. Пример: «борщ тарелка, 2 куска хлеба, сметана ложка».</p>
-    <textarea data-t rows="3" placeholder="Что и сколько съели"></textarea>
+    <textarea data-t rows="3" placeholder="Что и сколько съели">${esc(before)}</textarea>
     <button class="btn primary block" data-go>Оценить</button>`);
   s.el.querySelector('[data-go]').addEventListener('click', async () => {
     const text = s.el.querySelector('[data-t]').value.trim();
     if (!text) return;
     s.close();
-    runEstimate(meal, () => G.estimateText(text));
+    runEstimate(meal, () => G.estimateText(text), false, () => textFlow(meal, text));
   });
 }
 
@@ -908,17 +939,22 @@ export async function photoFlow(meal = 'lunch') {
   runEstimate(meal, async () => G.estimatePhoto(b64), true);
 }
 
-async function runEstimate(meal, fn, chooseMeal) {
-  const wait = sheet('<div class="loading"><div class="spinner"></div><p>Gemini считает…</p></div>');
+// again — что открыть при сбое: описание возвращается в поле, фото спрашивается заново
+async function runEstimate(meal, fn, chooseMeal, again = null) {
+  const d = day;       // день, в который добавляем, — даже если дневник тем временем перелистнут
+  const wait = waiting('Gemini считает…');
   let items;
   try {
     items = await fn();
+    if (wait.closed()) return;
     wait.close();
   } catch (e) {
+    if (wait.closed()) return;
     wait.close();
-    return toast(e.message, 4000);
+    if (again) { again(); return toast(e.message, 4000); }
+    return retryToast(e, () => { day = d; runEstimate(meal, fn, chooseMeal); });
   }
-  if (!items.length) return toast('Не удалось ничего распознать');
+  if (!items.length) { again && again(); return toast('Не удалось ничего распознать'); }
   const s = sheet(`
     <h2>Оценка Gemini</h2>
     <p class="muted small">Это приблизительно. Поправьте граммы, если знаете точнее — КБЖУ пересчитается.</p>
@@ -949,12 +985,14 @@ async function runEstimate(meal, fn, chooseMeal) {
   upd();
   s.el.querySelector('[data-ok]').addEventListener('click', () => {
     const m = chooseMeal ? s.el.querySelector('[data-meal]').value : meal;
+    const ids = [];
     items.forEach((it, i) => {
       if (!s.el.querySelector(`[data-i="${i}"]`).checked) return;
       const g = num(s.el.querySelector(`[data-g="${i}"]`).value);
-      if (g > 0) addEntry(m, { id: 'ai', name: it.name, ...per100[i] }, g, { approx: true });
+      if (g > 0) ids.push(addEntryOn(d, m, { id: 'ai', name: it.name, ...per100[i] }, g, { approx: true }).id);
     });
-    s.close(); render(); toast('Добавлено (≈)');
+    if (!ids.length) return toast('Отметьте хотя бы одно блюдо и укажите граммы');
+    s.close(); render(); toastAdded('Добавлено (≈)', d, ids);
   });
 }
 

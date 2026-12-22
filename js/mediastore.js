@@ -52,6 +52,12 @@ export function thumbs() {
 }
 export const putThumbs = (map) => tx('readwrite', (s) => { for (const [k, v] of Object.entries(map)) s.put(v, 't:' + k); });
 
+// Копия данных перед восстановлением из файла — чтобы можно было вернуться
+const SAFETY = 'backup:before-import';
+export const putSafety = (json) => put(SAFETY, { json, ts: Date.now() });
+export const getSafety = () => get(SAFETY);
+export const dropSafety = () => del(SAFETY);
+
 // Подсчёт размера файлов в IndexedDB: { files, fileBytes, thumbBytes }
 export function stats() {
   return db().then((d) => new Promise((resolve, reject) => {
@@ -62,7 +68,8 @@ export function stats() {
       const c = req.result;
       if (!c) return;
       const k = String(c.key), v = c.value;
-      if (k.startsWith('t:')) {
+      if (k.startsWith('backup:')) { /* запасная копия — не файл из чата */ }
+      else if (k.startsWith('t:')) {
         out.thumbBytes += typeof v === 'string' ? v.length : 0;
       } else {
         out.files++;
@@ -83,7 +90,7 @@ export function clearOriginals() {
     req.onsuccess = () => {
       const c = req.result;
       if (!c) return;
-      if (!String(c.key).startsWith('t:')) c.delete();
+      if (!/^(t|backup):/.test(String(c.key))) c.delete();
       c.continue();
     };
     t.oncomplete = () => resolve();

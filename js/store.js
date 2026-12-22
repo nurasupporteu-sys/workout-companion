@@ -62,12 +62,18 @@ export function save() {
   clearTimeout(timer);
   timer = setTimeout(saveNow, 150);
 }
+// Возвращает, удалось ли записать. Если место кончилось, показываем предупреждение (app.js)
 export function saveNow() {
   clearTimeout(timer);
+  const text = JSON.stringify(state);
   try {
-    localStorage.setItem(KEY, JSON.stringify(state));
-  } catch (e) {
-    alert('Не удалось сохранить данные: ' + e.message);
+    localStorage.setItem(KEY, text);
+    return true;
+  } catch {
+    // освобождаем место за счёт данных для отмены действий Тренера: дневник важнее
+    try { localStorage.removeItem('wc-coach-undo'); localStorage.setItem(KEY, text); return true; } catch {}
+    window.dispatchEvent(new Event('wc-save-failed'));
+    return false;
   }
 }
 window.addEventListener('pagehide', saveNow);
@@ -85,20 +91,57 @@ export function exportData(thumbs = {}) {
   return JSON.stringify(copy, null, 1);
 }
 
-// Возвращает превью из копии — их нужно положить в IndexedDB (MediaStore.putThumbs)
+// Проверка копии: разделы не того вида — файл повреждён; отдельные испорченные записи пропускаем и считаем
+const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+const nums = (x, ...ks) => ks.every((k) => Number.isFinite(x[k]));
+const isKey = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+const sets = (e) => isObj(e) && Array.isArray(e.sets) && e.sets.every(isObj);
+const GOOD = {
+  foods: (f) => isObj(f) && typeof f.name === 'string' && nums(f, 'kcal', 'p', 'f', 'c'),
+  exercises: (e) => isObj(e) && typeof e.name === 'string',
+  weights: (w) => isObj(w) && isKey(w.date) && nums(w, 'kg'),
+  templates: (t) => isObj(t) && typeof t.name === 'string' && Array.isArray(t.exercises) && t.exercises.every(isObj),
+  workouts: (w) => isObj(w) && nums(w, 'start') && Array.isArray(w.exercises) && w.exercises.every(sets),
+  runs: (r) => isObj(r) && isKey(r.date) && nums(r, 'distKm', 'timeSec', 'paceSec'),
+  chat: (m) => isObj(m) && typeof m.text === 'string',
+  chats: (c) => isObj(c) && typeof c.id === 'string' && Array.isArray(c.msgs) && c.msgs.every((m) => isObj(m) && typeof m.text === 'string'),
+};
+const entryOk = (e) => isObj(e) && typeof e.id === 'string' && typeof e.name === 'string' && nums(e, 'g', 'kcal', 'p', 'f', 'c');
+function cleanData(data) {
+  const broken = () => { throw new Error('Файл копии повреждён — данные на телефоне не изменены'); };
+  let skipped = 0;
+  const keep = (list, ok) => list.filter((x) => ok(x) || (skipped++, false));
+  for (const k of ['settings', 'profile', 'diary', 'foods', 'exercises']) if (data[k] != null && !isObj(data[k])) broken();
+  for (const k of ['weights', 'templates', 'workouts', 'runs', 'chat', 'chats']) if (data[k] != null && !Array.isArray(data[k])) broken();
+  if (data.profile) for (const k of Object.keys(DEFAULTS().profile)) if (typeof data.profile[k] !== typeof DEFAULTS().profile[k]) delete data.profile[k];
+  for (const [d, list] of Object.entries(data.diary || {})) {
+    if (!isKey(d) || !Array.isArray(list)) { delete data.diary[d]; skipped++; }
+    else data.diary[d] = keep(list, entryOk);
+  }
+  for (const [k, ok] of Object.entries(GOOD)) {
+    if (Array.isArray(data[k])) data[k] = keep(data[k], ok);
+    else for (const id of Object.keys(data[k] || {})) if (!ok(data[k][id])) { delete data[k][id]; skipped++; }
+  }
+  if (data.activeWorkout && !GOOD.workouts(data.activeWorkout)) { data.activeWorkout = null; skipped++; }
+  return skipped;
+}
+
+// Возвращает { thumbs, skipped }: превью из копии (их нужно положить в IndexedDB) и число пропущенных записей
 export function importData(text) {
-  const data = JSON.parse(text);
-  if (!data || data.v !== 1) throw new Error('Это не резервная копия Workout Companion');
+  let data;
+  try { data = JSON.parse(text); } catch { throw new Error('Файл повреждён или это не резервная копия'); }
+  if (!isObj(data) || data.v !== 1) throw new Error('Это не резервная копия Workout Companion');
   const thumbs = Object.fromEntries(Object.entries(data.thumbs || {})
     .filter(([k, v]) => /^\d+:\d+$/.test(k) && /^data:image\/[a-z+]+;base64,[A-Za-z0-9+/=]+$/.test(v)));
   delete data.thumbs;
-  const key = state.settings.geminiKey;
+  const skipped = cleanData(data);
+  const old = { ...state };
   const fresh = merge(DEFAULTS(), data);
-  for (const k of Object.keys(state)) delete state[k];
-  Object.assign(state, fresh);
-  if (!state.settings.geminiKey) state.settings.geminiKey = key;
-  saveNow();
-  return thumbs;
+  const put = (next) => { for (const k of Object.keys(state)) delete state[k]; Object.assign(state, next); };
+  put(fresh);
+  if (!state.settings.geminiKey) state.settings.geminiKey = old.settings.geminiKey;
+  if (!saveNow()) { put(old); saveNow(); throw new Error('Не хватило памяти телефона — данные не изменены'); }
+  return { thumbs, skipped };
 }
 
 // Просим браузер не удалять данные при нехватке места

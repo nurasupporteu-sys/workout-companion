@@ -9,7 +9,12 @@ export function hasKey() {
   return !!state.settings.geminiKey;
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Пауза между повторами; «Остановить» прерывает её сразу
+const sleep = (ms, signal) => new Promise((r) => {
+  const t = setTimeout(r, ms);
+  signal && signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true });
+});
+const checkStop = (signal) => { if (signal && signal.aborted) throw Object.assign(new Error('Ответ остановлен'), { stopped: true }); };
 const WAIT = [1500, 4000, 8000];
 
 function apiError(res, data) {
@@ -44,7 +49,7 @@ async function call(path, body, retries = 3) {
       });
     } catch (e) {
       clearTimeout(timer);
-      if (attempt < retries) { await sleep(WAIT[attempt] || WAIT[WAIT.length - 1]); continue; }
+      if (attempt < retries) { await sleep(WAIT[attempt] || WAIT[WAIT.length - 1]); await awake(); continue; }
       throw Object.assign(new Error(e && e.name === 'AbortError' ? 'Gemini долго не отвечает, попробуйте ещё раз' : 'Нет связи с Gemini — проверьте интернет'), { transient: true });
     }
     clearTimeout(timer);
@@ -53,6 +58,7 @@ async function call(path, body, retries = 3) {
     const err = apiError(res, data);
     if (err.transient && attempt < retries) {
       await sleep(Math.min(err.hint || WAIT[attempt] || WAIT[WAIT.length - 1], 20000));
+      await awake();
       continue;
     }
     throw err;
@@ -60,27 +66,32 @@ async function call(path, body, retries = 3) {
 }
 
 // Пока приложение свёрнуто или телефон заблокирован, повторять запрос бесполезно — ждём возвращения
-function awake() {
-  if (!document.hidden) return Promise.resolve();
+function awake(signal) {
+  if (!document.hidden || (signal && signal.aborted)) return Promise.resolve();
   return new Promise((resolve) => {
     const check = () => {
-      if (document.hidden) return;
+      if (document.hidden && !(signal && signal.aborted)) return;
       document.removeEventListener('visibilitychange', check);
       resolve();
     };
     document.addEventListener('visibilitychange', check);
+    signal && signal.addEventListener('abort', check, { once: true });
   });
 }
 
 // Потоковый запрос (SSE): текст приходит по частям и сразу отображается в чате.
 // Оборвался посреди ответа — спрашиваем заново: функции приложения выполняются только после
 // полного ответа, поэтому повтор ничего не запишет дважды.
-async function callStream(path, body, onText, retries = 3) {
+async function callStream(path, body, onText, signal, retries = 3) {
   const key = state.settings.geminiKey;
   if (!key) throw new Error('Добавьте ключ Gemini API в разделе «Ещё» → «Настройки»');
+  let cuts = 0;
   for (let attempt = 0; ; attempt++) {
+    checkStop(signal);
     let res;
     const ctl = new AbortController();
+    const halt = () => ctl.abort();
+    signal && signal.addEventListener('abort', halt, { once: true });
     let timer = setTimeout(() => ctl.abort(), 90000);
     const bump = () => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 90000); };
     try {
@@ -92,7 +103,8 @@ async function callStream(path, body, onText, retries = 3) {
       });
     } catch (e) {
       clearTimeout(timer);
-      if (attempt < retries) { await sleep(WAIT[attempt] || WAIT[WAIT.length - 1]); continue; }
+      checkStop(signal);
+      if (attempt < retries) { await sleep(WAIT[attempt] || WAIT[WAIT.length - 1], signal); await awake(signal); continue; }
       throw Object.assign(new Error(e && e.name === 'AbortError' ? 'Gemini долго не отвечает, попробуйте ещё раз' : 'Нет связи с Gemini — проверьте интернет'), { transient: true });
     }
     if (!res.ok) {
@@ -100,7 +112,8 @@ async function callStream(path, body, onText, retries = 3) {
       const data = await res.json().catch(() => ({}));
       const err = apiError(res, data);
       if (err.transient && attempt < retries) {
-        await sleep(Math.min(err.hint || WAIT[attempt] || WAIT[WAIT.length - 1], 20000));
+        await sleep(Math.min(err.hint || WAIT[attempt] || WAIT[WAIT.length - 1], 20000), signal);
+        await awake(signal);
         continue;
       }
       throw err;
@@ -150,12 +163,15 @@ async function callStream(path, body, onText, retries = 3) {
         try { feed(JSON.parse(buf.trim().slice(5).trim())); } catch {}
       }
       // Последняя часть всегда приходит с finishReason: без неё ответ обрезан на полуслове
-      if (parts.length && !reason && attempt < 1) throw new Error('stream cut');
+      const cut = parts.length > 0 && !reason;
+      // недополученный вызов функций не выполняем никогда, а оборванный текст после двух повторов отдаём с пометкой
+      if (cut && ((cuts < 2 && attempt < retries) || parts.some((p) => p.functionCall))) { cuts++; throw new Error('stream cut'); }
       clearTimeout(timer);
-      return { content: parts.length ? { role: 'model', parts } : null, reason, blocked };
+      return { content: parts.length ? { role: 'model', parts } : null, reason, blocked, cut: cut || reason === 'MAX_TOKENS' };
     } catch (e) {
       clearTimeout(timer);
-      if (attempt < retries) { await sleep(WAIT[attempt] || WAIT[WAIT.length - 1]); await awake(); continue; }
+      checkStop(signal);
+      if (attempt < retries) { onText(''); await sleep(WAIT[attempt] || WAIT[WAIT.length - 1], signal); await awake(signal); continue; }
       throw Object.assign(new Error(e && e.name === 'AbortError' ? 'Gemini долго не отвечает, попробуйте ещё раз' : 'Нет связи с Gemini — проверьте интернет'), { transient: true });
     }
   }
@@ -254,8 +270,9 @@ function textOf(data) {
   return t;
 }
 
-// Сырой запрос с инструментами (function calling) — при наличии onText стримит текст по мере генерации
-export async function generateWithTools({ system, contents, tools, temperature, onText }) {
+// Сырой запрос с инструментами (function calling), текст приходит по мере генерации.
+// Возвращает { content, cut }: cut — ответ оборвался на полуслове
+export async function generateWithTools({ system, contents, tools, temperature, onText, signal }) {
   const body = {
     contents,
     tools: [{ functionDeclarations: tools }],
@@ -266,18 +283,10 @@ export async function generateWithTools({ system, contents, tools, temperature, 
   // Иногда модель возвращает пустой ответ или «сломанный» вызов инструмента — тогда спрашиваем ещё раз
   let reason = '';
   for (let i = 0; i < 2; i++) {
-    if (onText) {
-      const r = await withModel((m) => callStream(`/models/${m}:streamGenerateContent?alt=sse`, body, onText));
-      if (r.content && r.content.parts && r.content.parts.length) return r.content;
-      reason = r.reason;
-      if (r.blocked || reason === 'SAFETY') break;
-    } else {
-      const data = await withModel((m) => call(`/models/${m}:generateContent`, body));
-      const content = data?.candidates?.[0]?.content;
-      if (content && content.parts && content.parts.length) return content;
-      reason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason || '';
-      if (data?.promptFeedback?.blockReason || reason === 'SAFETY') break;
-    }
+    const r = await withModel((m) => callStream(`/models/${m}:streamGenerateContent?alt=sse`, body, onText, signal));
+    if (r.content && r.content.parts && r.content.parts.length) return r;
+    reason = r.reason;
+    if (r.blocked || reason === 'SAFETY') break;
   }
   throw new Error('Gemini не дал ответа' + (reason ? ` (${reason})` : '') + ' — попробуйте переформулировать');
 }
