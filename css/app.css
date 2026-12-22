@@ -949,14 +949,39 @@ body.kb-open .view[data-view="coach"] .island-hdr { top: 2px; }
 .rep-item .qa-btn .ico { width: 16px; height: 16px; }
 
 /* Цель: тренировок в неделю */
-.week-goal { display: block; width: 100%; text-align: left; transition: transform .15s; }
-.week-goal:active { transform: scale(.985); }
 .wg-head { display: flex; align-items: center; gap: 8px; }
 .wg-head b { flex: 1; font-size: 16px; font-weight: 700; }
 .wg-n { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .wg-n strong { color: var(--text); font-size: 17px; }
 .wg-n.ok strong { color: var(--ok); }
 .wg-head .ico { width: 15px; height: 15px; color: var(--muted); }
+button.wg-head { width: 100%; text-align: left; }
+.wp-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; margin: 12px -6px 0; }
+.wp-day { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 6px 0; border-radius: 16px; min-width: 0; transition: transform .15s; }
+.wp-day:active { transform: scale(.93); }
+.wp-day.today { background: var(--fill); }
+.wp-wd { font-size: 12px; font-weight: 600; color: var(--muted); }
+.wp-day.today .wp-wd { color: var(--text); }
+.wp-dot { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); border: 1.5px solid transparent; }
+.wp-dot .ico { width: 17px; height: 17px; }
+.wp-day.plan .wp-dot { color: #fff; background: var(--accent); }
+.wp-day.missed .wp-dot { border: 1.5px dashed var(--muted); }
+.wp-day.done .wp-dot { color: #fff; background: var(--ok); }
+.wp-name { max-width: 100%; min-height: 13px; padding: 0 1px; font-size: 10.5px; line-height: 13px; font-weight: 600; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wp-hint { margin: 10px 0 0; text-align: center; font-size: 13px; color: var(--muted); }
+.wp-today { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.wp-text { flex: 1; min-width: 0; font-size: 14px; }
+.wp-text small { display: block; margin-bottom: 1px; font-size: 12px; color: var(--muted); }
+.wp-text > b { display: block; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-list { margin: 12px 0 14px; display: grid; gap: 8px; }
+.dp-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border-radius: 18px; background: var(--fill); text-align: left; transition: background .2s, transform .15s; }
+.dp-row:active { transform: scale(.98); }
+.dp-row.on { background: color-mix(in srgb, var(--accent) 18%, var(--fill)); }
+.dp-mark { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid var(--muted); color: #fff; }
+.dp-row.on .dp-mark { background: var(--accent); border-color: transparent; }
+.dp-mark .ico { width: 15px; height: 15px; }
+.dp-text { flex: 1; min-width: 0; }
+.dp-text small { display: block; font-size: 12px; color: var(--muted); }
 .wg-segs { display: flex; gap: 5px; margin-top: 11px; }
 .wg-segs i { flex: 1; height: 7px; border-radius: 9px; background: var(--fill2); transition: background .3s; }
 .wg-segs i.on { background: linear-gradient(90deg, var(--accent2), var(--accent)); }

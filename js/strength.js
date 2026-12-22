@@ -163,10 +163,10 @@ function bindHome() {
     on('[data-pickex]', () => pickExercise((ex) => showProgress(ex.id)));
     return;
   }
-  on('[data-goal]', editGoal);
+  bindWeek();
   on('[data-newtpl]', () => editTemplate());
   on('[data-empty]', () => startWorkout(null));
-  on('[data-start]', (b) => startWorkout(b.dataset.start));
+  on('.tpl [data-start]', (b) => startWorkout(b.dataset.start));
   on('[data-edit]', (b) => editTemplate(b.dataset.edit));
   segPill(root.querySelector('[data-hist]') || root);
   const chips = root.querySelector('[data-filter]');
@@ -216,17 +216,104 @@ function bindWeeks() {
 }
 
 // ---------- Вкладка «Тренировки»: программа + история по неделям ----------
-// Цель на неделю: своя или, пока не выбрана, по дням недели и числу шаблонов программы
+// ---------- План недели ----------
+const WD_FULL = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
+const planned = (i) => state.templates.filter((t) => daysOf(t).includes(i));
 const planDays = () => new Set(state.templates.flatMap(daysOf)).size;
-export const weekGoal = () => state.settings.weekGoal || Math.min(7, Math.max(planDays(), state.templates.length)) || 3;
-const doneThisWeek = () => { const m = mondayOf(Date.now()); return finished().filter((w) => mondayOf(w.start) === m).length; };
+// Коротко, чтобы поместилось под днём: «Пн — Верх» → «Верх», «День ног» → «ног»
+function shortName(name) {
+  const cut = name.replace(/^(пн|вт|ср|чт|пт|сб|вс|день\s*\d+)\s*[—–:.-]\s*/i, '').replace(/^день\s+(?=\D)/i, '').trim();
+  return cut || name;
+}
+// Цель: число дней в плане, без плана — число шаблонов. Своя цель действует, пока план не поменяли
+export function weekGoal() {
+  const c = state.settings, plan = planDays();
+  if (c.weekGoal && c.weekGoalFor == null) c.weekGoalFor = plan;
+  if (c.weekGoal && c.weekGoalFor === plan) return c.weekGoal;
+  return plan || Math.min(7, state.templates.length) || 3;
+}
+function weekDays() {
+  const [y, m, d] = todayKey().split('-').map(Number), td = todayWd(), done = finished();
+  return WD.map((_, i) => {
+    const date = new Date(y, m - 1, d - td + i), key = todayKey(date);
+    return { i, num: date.getDate(), key, plan: planned(i), done: done.filter((w) => todayKey(new Date(w.start)) === key) };
+  });
+}
+const doneThisWeek = () => weekDays().reduce((n, d) => n + d.done.length, 0);
 const goalSegs = (done, goal) => `<div class="wg-segs${done >= goal ? ' ok' : ''}">${Array.from({ length: goal }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('')}</div>`;
+
 function goalHtml() {
-  const goal = weekGoal(), done = doneThisWeek();
-  return `<button class="card week-goal" data-goal aria-label="Изменить цель на неделю">
-      <span class="wg-head"><b>Цель на неделю</b><span class="wg-n${done >= goal ? ' ok' : ''}"><strong>${done}</strong> из ${goal}</span>${icon('chevR')}</span>
-      ${goalSegs(done, goal)}
-    </button>`;
+  const goal = weekGoal(), done = doneThisWeek(), days = weekDays(), td = todayWd();
+  const cell = (d) => {
+    const what = d.done.length ? d.done[0].name : d.plan.length ? d.plan[0].name : '';
+    const n = d.done.length || d.plan.length;
+    const cls = d.done.length ? 'done' : d.plan.length ? (d.i < td ? 'missed' : 'plan') : 'rest';
+    return `<button class="wp-day ${cls}${d.i === td ? ' today' : ''}" data-day-plan="${d.i}" aria-label="${WD_FULL[d.i]}">
+      <span class="wp-wd">${WD[d.i]}</span>
+      <span class="wp-dot">${d.done.length ? icon('check') : d.num}</span>
+      <span class="wp-name" data-notr>${what ? esc(shortName(what)) + (n > 1 ? ` +${n - 1}` : '') : ''}</span></button>`;
+  };
+  return `<section class="card week-plan" data-week>
+      <button class="wg-head" data-goal aria-label="Изменить цель на неделю"><b>План недели</b><span class="wg-n${done >= goal ? ' ok' : ''}"><strong>${done}</strong> из ${goal}</span>${icon('chevR')}</button>
+      <div class="wp-days">${days.map(cell).join('')}</div>
+      ${todayHtml(days, td)}
+    </section>`;
+}
+// Строка под днями: что сегодня, а если отдых — что дальше
+function todayHtml(days, td) {
+  if (!state.templates.length) return '';
+  if (!planDays()) return '<p class="wp-hint">Нажмите на день, чтобы назначить тренировку</p>';
+  const d = days[td], doneIds = d.done.map((w) => w.templateId);
+  const left = d.plan.filter((t) => !doneIds.includes(t.id));
+  if (left.length) return left.map((t) => `<div class="wp-today"><span class="wp-text"><small>Сегодня</small><b data-notr>${esc(t.name)}</b></span>
+      <button class="btn primary sm" data-start="${t.id}">Начать</button></div>`).join('');
+  let next = null;
+  for (let k = 1; k <= 7 && !next; k++) { const i = (td + k) % 7, p = planned(i)[0]; if (p) next = { k, i, p }; }
+  return `<div class="wp-today"><span class="wp-text"><small>${d.done.length ? 'На сегодня всё' : 'Сегодня отдых'}</small>
+      ${next ? `<span>Дальше: <span>${next.k === 1 ? 'Завтра' : WD_FULL[next.i]}</span> · <b data-notr>${esc(next.p.name)}</b></span>` : ''}</span></div>`;
+}
+function redrawWeek() {
+  const card = root && root.querySelector('[data-week]');
+  if (!card) return;
+  card.outerHTML = goalHtml();
+  bindWeek();
+}
+function bindWeek() {
+  const card = root.querySelector('[data-week]');
+  if (!card) return;
+  card.querySelector('[data-goal]').addEventListener('click', editGoal);
+  card.querySelectorAll('[data-start]').forEach((b) => b.addEventListener('click', () => startWorkout(b.dataset.start)));
+  card.querySelectorAll('[data-day-plan]').forEach((b) => b.addEventListener('click', () => editDay(+b.dataset.dayPlan)));
+}
+// Нажатие на день: какие тренировки в этот день. Сохраняется сразу
+function editDay(i) {
+  if (!state.templates.length) return toast('Сначала создайте шаблон тренировки', 3000);
+  const s = sheet('', { onClose: () => root && !root.hidden && !state.activeWorkout && homeView === 'list' && render() });
+  const draw = () => {
+    const now = planned(i), day = weekDays()[i];
+    s.el.innerHTML = `<h2>${WD_FULL[i]}</h2>
+      <p class="muted small">Повторяется каждую неделю</p>
+      <div class="dp-list">
+        ${state.templates.map((t) => {
+          const on = now.includes(t), other = daysOf(t).filter((k) => k !== i).map((k) => WD[k]).join(', ');
+          return `<button class="dp-row${on ? ' on' : ''}" data-t="${t.id}" aria-pressed="${on}"><span class="dp-mark">${on ? icon('check') : ''}</span>
+            <span class="dp-text"><b data-notr>${esc(t.name)}</b>${other ? `<small>ещё: ${other}</small>` : ''}</span></button>`;
+        }).join('')}
+        <button class="dp-row${now.length ? '' : ' on'}" data-rest aria-pressed="${!now.length}"><span class="dp-mark">${now.length ? '' : icon('check')}</span><span class="dp-text"><b>Отдых</b></span></button>
+      </div>
+      ${day.done.map((w) => `<button class="btn ghost block" data-open="${w.id}">Выполнено: <span data-notr>${esc(w.name)}</span></button>`).join('')}
+      <button class="btn primary block" data-ok>Готово</button>`;
+    const set = (t, on) => { t.days = WD.map((_, k) => k).filter((k) => (k === i ? on : daysOf(t).includes(k))); };
+    const changed = () => { save(); vibrate(8); draw(); redrawWeek(); };
+    s.el.querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', () => {
+      const t = state.templates.find((x) => x.id === b.dataset.t);
+      set(t, !daysOf(t).includes(i)); changed();
+    }));
+    s.el.querySelector('[data-ok]').addEventListener('click', () => s.close());
+    s.el.querySelector('[data-rest]').addEventListener('click', () => { planned(i).forEach((t) => set(t, false)); changed(); });
+    s.el.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => { s.close(); showWorkout(b.dataset.open); }));
+  };
+  draw();
 }
 function editGoal() {
   const s = sheet(`<h2>Цель на неделю</h2><div class="wg-sheet">
@@ -245,9 +332,9 @@ function editGoal() {
   };
   s.el.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => {
     state.settings.weekGoal = Math.max(1, Math.min(7, weekGoal() + +b.dataset.d));
+    state.settings.weekGoalFor = planDays();
     save(); vibrate(8); draw();
-    const card = root.querySelector('[data-goal]');
-    if (card) { card.outerHTML = goalHtml(); root.querySelector('[data-goal]').addEventListener('click', editGoal); }
+    redrawWeek();
   }));
   draw();
 }
@@ -260,9 +347,9 @@ function listHtml() {
       ${state.templates.length ? state.templates.map((t) => `
         <div class="tpl">
           <div class="tpl-info" data-edit="${t.id}"><b>${esc(t.name)}</b>${daysOf(t).includes(todayWd()) ? ' <em class="tag today-tag">сегодня</em>' : ''}
-            ${t.days && t.days.length ? `<span class="tpl-days">${daysText(t)}</span>` : ''}
+            ${daysOf(t).length ? `<span class="tpl-days">${daysText(t)}</span>` : ''}
             <span class="muted small">${t.exercises.length} упр. · ${t.note ? esc(t.note.split('.')[0]) : t.exercises.map((e) => esc(exById(e.exId).name)).slice(0, 3).join(', ') + (t.exercises.length > 3 ? '…' : '')}</span></div>
-          <button class="btn primary sm" data-start="${t.id}">Начать</button>
+          <button class="btn ${planDays() ? 'ghost' : 'primary'} sm" data-start="${t.id}">Начать</button>
         </div>`).join('') : '<p class="muted">Шаблонов пока нет. Создайте день программы — упражнения, подходы, повторы и отдых.</p>'}
       <div class="row">
         <button class="btn ghost" data-newtpl>+ Шаблон</button>
