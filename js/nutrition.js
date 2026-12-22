@@ -41,11 +41,7 @@ export function addEntryOn(dateKey, meal, food, g, extra = {}) {
   save();
   return e;
 }
-function unfoldMeal(meal) {
-  if (state.settings.mealsFolded && state.settings.mealsFolded[meal]) state.settings.mealsFolded[meal] = false;
-}
 function addEntry(meal, food, g, extra = {}) {
-  unfoldMeal(meal);
   return addEntryOn(day, meal, food, g, extra);
 }
 
@@ -168,7 +164,8 @@ function animateFrom(old) {
 
   const tween = [];
   numbers().forEach((b, k) => {
-    if (k === '|0' && root.querySelector('.ring-text span').textContent !== old.side) return;   // «осталось» ↔ «сверх нормы»
+    // подпись до перерисовки уже переведена, новая — ещё нет: сравниваем переведённые
+    if (k === '|0' && tr(root.querySelector('.ring-text span').textContent) !== tr(old.side)) return;   // «осталось» ↔ «сверх нормы»
     const from = old.nums.get(k) || 0, end = firstNum(b);
     if (from !== end) tween.push({ b, from, end, text: tr(b.textContent) });
   });
@@ -318,7 +315,6 @@ function yesterdayMeal(meal) {
 }
 // Копирует выбранные вчерашние записи в открытый день
 function repeatEntries(items) {
-  items.forEach((e) => unfoldMeal(e.meal));
   (state.diary[day] ||= []).push(...items.map((e) => ({ ...e, id: uid(), t: Date.now() })));
   save();
 }
