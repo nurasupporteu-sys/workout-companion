@@ -38,7 +38,7 @@ const D = {
   'Описать': 'Describe', 'рецепт': 'recipe', 'моё': 'mine', 'было': 'was', 'Недавние': 'Recent', 'Мои продукты': 'My foods',
   'Начните вводить название. В базе есть основные продукты; чего нет — сфоткайте этикетку.': 'Start typing a name. The base has common foods; for anything else, snap the label.',
   'В базе не нашлось.': 'Not found in the base.', 'Искать «': 'Search «', 'в Open Food Facts': 'in Open Food Facts',
-  'Добавлено:': 'Added:', '«+» — отметить, затем добавить всё разом': '“+” — mark, then add all at once', 'Отметить': 'Mark', 'Убрать отметку': 'Unmark', 'Отметки сброшены': 'Selection discarded', 'Добавить': 'Add', 'Добавлено в': 'Added to', 'Добавить': 'Add',
+  'Добавлено:': 'Added:', '«+» — отметить, затем добавить всё разом': '“+” — mark, then add all at once', 'Отметить': 'Mark', 'Убрать отметку': 'Unmark', 'Отметки сброшены': 'Selection discarded', 'Добавить': 'Add', 'Добавлено в': 'Added to',
   'Добавить:': 'Add:', 'Напр. Protein jogurt Pilos': 'E.g. Protein jogurt Pilos', 'Значения на 100 г': 'Values per 100 g',
   'Сохранить продукт': 'Save food', 'Проверьте цифры: по БЖУ выходит ≈': 'Check the numbers: macros give ≈',
   'ккал, а указано': 'kcal, but you entered', 'Введите название': 'Enter a name', 'Введите КБЖУ': 'Enter kcal and macros',
@@ -64,13 +64,14 @@ const D = {
   'Не удалось ничего распознать': 'Could not recognize anything', 'Оценка Gemini': 'Gemini estimate',
   'Это приблизительно. Поправьте граммы, если знаете точнее — КБЖУ пересчитается.': 'This is approximate. Fix the grams if you know better — macros will update.',
   'Добавить в дневник': 'Add to diary', 'Итого': 'Total',
+  'Фото еды': 'Meal photo', 'Вся тарелка в кадре, лучше сверху и при хорошем свете': 'Keep the whole plate in frame, ideally from above in good light',
   'Предыдущий месяц': 'Previous month', 'Следующий месяц': 'Next month',
   'в норме': 'on target', 'меньше нормы': 'under target', 'больше нормы': 'over target',
 
   // ---------- Тренер: чаты ----------
-  'Все чаты': 'All chats', 'Чаты': 'Chats', 'Новый чат': 'New chat', 'Меню чата': 'Chat menu', 'Чат': 'Chat', 'Название': 'Name',
+  'Все чаты': 'All chats', 'Чаты': 'Chats', 'Новый чат': 'New chat', 'Меню чата': 'Chat menu', 'Чат': 'Chat',
   'Удалить чат': 'Delete chat', 'Переименовать чат': 'Rename chat', 'Чат переименован': 'Chat renamed', 'Пустой чат': 'Empty chat', 'Чатов пока нет.': 'No chats yet.', 'Вы:': 'You:', 'Тренер · Gemini': 'Coach · Gemini',
-  'отвечает в другом чате…': 'replying in another chat…', 'Это уже новый чат': 'This is already a new chat', 'Введите название': 'Enter a name',
+  'отвечает в другом чате…': 'replying in another chat…', 'Это уже новый чат': 'This is already a new chat',
   'Тренер ещё отвечает': 'The coach is still replying', 'Тренер отвечает в другом чате — подождите': 'The coach is replying in another chat — please wait',
   'Подождите, тренер ещё отвечает в этом чате': 'Wait, the coach is still replying in this chat', 'Подождите, тренер ещё отвечает': 'Wait, the coach is still replying',
   'Тренер ответил в чате': 'The coach replied in chat', 'Сообщения и прикреплённые файлы удалятся.': 'Messages and attached files will be deleted.', 'Удалить чат «': 'Delete chat “',
@@ -96,7 +97,7 @@ const D = {
   'Прогресс по упражнению': 'Exercise progress', 'Выбрать упражнение': 'Choose exercise', 'Программа загружена: 4 дня': 'Program loaded: 4 days',
   'Гигасет': 'Gigaset', 'Ультрасет': 'Ultraset', 'Мегасет': 'Megaset', 'Суперсет': 'Superset',
   'гигасет': 'gigaset', 'ультрасет': 'ultraset', 'мегасет': 'megaset', 'суперсет': 'superset',
-  'В суперсете': 'In superset', 'Отдых между упражнениями': 'Rest between exercises', 'после каждого упражнения': 'after each exercise', 'Как в шаблоне': 'Same as template', 'Сохранить в шаблон': 'Save to template', 'Отдых между упражнениями, с': 'Rest between exercises, s', 'Меню тренировки': 'Workout menu', 'Отдых между подходами суперсета, с': 'Rest between superset sets, s', 'Отдых круга, с': 'Round rest, s', 'отдых после круга': 'rest after round', 'В суперсете одна галочка засчитывает подход во всех упражнениях, отдых общий — после каждого круга.': 'In a superset one tick logs the set for every exercise; rest is shared, after each round.',  'Галочка засчитывает подход сразу во всех упражнениях': 'One tick logs the set for every exercise in the', 'суперсета': 'superset', 'мегасета': 'mega set', 'ультрасета': 'ultra set', 'гигасета': 'giga set', 'Новый шаблон': 'New template', 'Напр. День 1 — Верх': 'E.g. Day 1 — Upper',
+  'с предыдущим:': 'with previous:', 'В суперсете': 'In superset', 'Отдых между упражнениями': 'Rest between exercises', 'после каждого упражнения': 'after each exercise', 'Как в шаблоне': 'Same as template', 'Сохранить в шаблон': 'Save to template', 'Отдых между упражнениями, с': 'Rest between exercises, s', 'Меню тренировки': 'Workout menu', 'Отдых между подходами суперсета, с': 'Rest between superset sets, s', 'Отдых круга, с': 'Round rest, s', 'отдых после круга': 'rest after round', 'В суперсете одна галочка засчитывает подход во всех упражнениях, отдых общий — после каждого круга.': 'In a superset one tick logs the set for every exercise; rest is shared, after each round.',  'Галочка засчитывает подход сразу во всех упражнениях': 'One tick logs the set for every exercise in the', 'суперсета': 'superset', 'мегасета': 'mega set', 'ультрасета': 'ultra set', 'гигасета': 'giga set', 'Новый шаблон': 'New template', 'Напр. День 1 — Верх': 'E.g. Day 1 — Upper',
   'Заметка к дню (разминка, акценты)': 'Day note (warm-up, focus)', 'Убрать из суперсета': 'Remove from superset',
   'Суперсет с предыдущим': 'Superset with previous', 'Подходы': 'Sets', 'Повторы': 'Reps', 'Отдых, с': 'Rest, s',
   'Заметка (вес, темп, техника)': 'Note (weight, tempo, form)', 'Удалить шаблон': 'Delete template',
@@ -106,12 +107,12 @@ const D = {
   'Тренировка': 'Workout', 'без отдыха': 'no rest', 'Дальше:': 'Next:', 'Сразу:': 'Straight to:', 'Следующее:': 'Next up:',
   'Последнее упражнение сделано — можно завершать': 'Last exercise done — you can finish', 'Без отдыха — следующий подход': 'No rest — next set',
   'Отдых': 'Rest', 'отдых': 'rest', 'План:': 'Plan:', 'Прошлый раз': 'Last time', 'отказ': 'failure', 'Отказ': 'Failure',
-  'Подход сделан': 'Set done', '+ подход': '+ set', '− подход': '− set', 'подход': 'set',
+  'Подход сделан': 'Set done', '+ подход': '+ set', '− подход': '− set',
   'Завершить тренировку': 'Finish workout', 'Отменить тренировку': 'Cancel workout', 'Введите повторения': 'Enter reps',
   'Отменить тренировку? Записанные подходы не сохранятся.': 'Cancel the workout? Logged sets will not be saved.',
   'Отдых между подходами, с': 'Rest between sets, s', 'Заменить упражнение': 'Replace exercise', 'Удалить из тренировки': 'Remove from workout',
   'Ни один подход не отмечен. Закончить без сохранения?': 'No sets are checked. Finish without saving?',
-  'подходов:': 'sets:', 'т тоннаж': 't volume', 'Новые рекорды': 'New records', 'первый раз — не рекорд': 'first time — not a record',
+  'подходов:': 'sets:', 'т тоннаж': 't volume', 'первый раз — не рекорд': 'first time — not a record',
   'макс. вес': 'max weight', 'расчётный 1ПМ': 'estimated 1RM', 'до отказа': 'to failure', 'Удалить тренировку': 'Delete workout',
   'Удалить эту тренировку из истории?': 'Delete this workout from history?', 'Пока нет данных по этому упражнению.': 'No data for this exercise yet.',
   'Линия — расчётный 1ПМ (по формуле Эпли: вес × (1 + повторы/30)).': 'Line — estimated 1RM (Epley formula: weight × (1 + reps/30)).',
@@ -127,17 +128,18 @@ const D = {
   'самочувствие…': 'how you felt…', 'Меньше': 'Less', 'Больше': 'More', 'отрезок': 'interval', 'всего': 'total', 'Темп': 'Pace',
   'Укажите скорость, число отрезков и длину отрезка': 'Enter speed, number of intervals and interval length',
   'Заполните время и': 'Enter time and', 'скорость': 'speed', 'Тренировка сохранена': 'Workout saved', '🏆 Рекорд скорости:': '🏆 Speed record:',
-  'Прогресс': 'Progress', 'отдых': 'rest', 'из': 'of', 'на этой скорости': 'at this speed', 'Пора прибавить: попробуйте': 'Time to speed up: try',
-  'сейчас': 'now', 'рекорд (все отрезки)': 'record (all intervals)', 'рекорд': 'record',
+  'Нажмите': 'Tap', 'чтобы записать первую тренировку.': 'to log your first workout.',
+  'на этой скорости': 'at this speed', 'Пора прибавить: попробуйте': 'Time to speed up: try',
+  'сейчас': 'now', 'рекорд (все отрезки)': 'record (all intervals)',
   'Скорость на каждой тренировке.': 'Speed in each workout.', 'Пустая точка — выполнены не все отрезки.': 'Hollow dot — not all intervals completed.',
-  'Последние тренировки': 'Recent workouts', 'Здесь появятся пробежки.': 'Your runs will appear here.', 'Скорость': 'Speed', 'Отрезки': 'Intervals',
-  'каждый': 'each', 'Отдых': 'Rest', 'Время': 'Time', 'Где': 'Where', 'Дистанция': 'Distance', 'Наклон': 'Incline', 'Заметка': 'Note',
-  'Удалить эту тренировку?': 'Delete this workout?', 'Эта неделя': 'This week', 'Прошлая неделя': 'Last week', 'мин': 'min',
+  'Здесь появятся пробежки.': 'Your runs will appear here.', 'Скорость': 'Speed', 'Отрезки': 'Intervals',
+  'каждый': 'each', 'Время': 'Time', 'Где': 'Where', 'Дистанция': 'Distance', 'Наклон': 'Incline',
+  'Удалить эту тренировку?': 'Delete this workout?', 'мин': 'min',
   'Время + темп': 'Time + pace', 'Время + дистанция': 'Time + distance', 'Время (мин или мм:сс)': 'Time (min or mm:ss)',
   'Напр. 25 или 20:30': 'E.g. 25 or 20:30', 'или 20:30': 'or 20:30', 'Темп, мин/км': 'Pace, min/km', 'Дистанция, км': 'Distance, km',
   'Заметка (интервалы, самочувствие)': 'Note (intervals, how you felt)', 'Сохранить пробежку': 'Save run', 'За 7 дней': 'Last 7 days',
   'км ·': 'km ·', 'пробеж. · средний темп': 'runs · avg pace', 'Пробежек пока нет.': 'No runs yet.', 'Дистанция:': 'Distance:', 'Темп:': 'Pace:',
-  'Заполните время и': 'Fill in time and', 'темп': 'pace', 'дистанцию': 'distance', 'Проверьте цифры: темп выходит': 'Check the numbers: pace comes out',
+  'темп': 'pace', 'дистанцию': 'distance', 'Проверьте цифры: темп выходит': 'Check the numbers: pace comes out',
   'Пробежка сохранена': 'Run saved', 'км за': 'km in', 'Удалить пробежку?': 'Delete this run?',
   'Темп последних пробежек (выше — быстрее)': 'Pace of recent runs (higher — faster)', 'Пробежка': 'Run',
 
@@ -160,7 +162,7 @@ const D = {
   'Не хватило места для файла': 'Not enough space for the file',
   // действия тренера
   'г —': 'g —', 'нет записи': 'no entry', 'Удалено:': 'Deleted:', 'Продукт в базе:': 'Food in base:', 'ккал/100 г)': 'kcal/100 g)',
-  'неправдоподобный вес': 'implausible weight', 'Вес': 'Weight', 'нужно время и темп или дистанция': 'needs time and pace or distance',
+  'неправдоподобный вес': 'implausible weight', 'Вес': 'Weight', 'нужно время и скорость, темп или дистанция': 'needs time and speed, pace or distance', 'для интервалов нужны скорость (или темп) и число отрезков': 'intervals need speed (or pace) and number of reps',
   'Шаблон «': 'Template «', 'обновлён)': 'updated)', 'Новые упражнения:': 'New exercises:', 'Цели:': 'Goals:', 'неизвестная функция': 'unknown function',
 
   // ---------- Ещё ----------
@@ -187,7 +189,7 @@ const D = {
   'очень приблизительно': 'very approximate', 'ошибка может быть 20–40%). Записи попадут в сегодняшний дневник с пометкой ≈.': 'the error can be 20–40%). Entries go to today’s diary marked ≈.',
   'Сфоткать тарелку': 'Snap your plate', 'Тема': 'Theme', 'Системная': 'System', 'Светлая': 'Light', 'Тёмная': 'Dark', 'Тренировки': 'Workouts',
   'Отдых между упражнениями, сек': 'Rest between exercises, sec', 'Ключ API': 'API key', 'Как получить ключ (бесплатно)': 'How to get a key (free)',
-  'Откройте': 'Open', 'и войдите в Google-аккаунт.': 'and sign in to your Google account.', 'Нажмите': 'Tap', 'Скопируйте ключ и вставьте сюда.': 'Copy the key and paste it here.',
+  'Откройте': 'Open', 'и войдите в Google-аккаунт.': 'and sign in to your Google account.', 'Скопируйте ключ и вставьте сюда.': 'Copy the key and paste it here.',
   'Ключ хранится только на этом телефоне и не попадает в резервную копию. На бесплатном тарифе Google может использовать запросы для улучшения моделей и есть лимиты в минуту/день.': 'The key is stored only on this phone and is not included in backups. On the free tier Google may use requests to improve its models, and there are per-minute/day limits.',
   'Модель': 'Model', 'выбрать автоматически': 'choose automatically', 'Передавать Тренеру мои данные': 'Share my data with the Coach',
   'Цель, вес, съеденное за сегодня, последние тренировки и пробежки — для персональных советов': 'Goal, weight, today’s food, recent workouts and runs — for personal advice',
@@ -207,6 +209,13 @@ const D = {
   'Добавьте ключ Gemini API в разделе «Ещё» → «Настройки»': 'Add a Gemini API key in «More» → «Settings»',
   'Ключ Gemini не подходит. Проверьте его в настройках.': 'The Gemini key is invalid. Check it in Settings.',
   'Лимит запросов Gemini исчерпан, попробуйте чуть позже.': 'Gemini request limit reached, try again a bit later.',
+  'Gemini долго не отвечает, попробуйте ещё раз': 'Gemini is taking too long to reply, try again',
+  'Нет связи с Gemini — проверьте интернет': 'No connection to Gemini — check your internet',
+  'Дневной лимит бесплатного Gemini исчерпан — завтра снова заработает (или выберите другую модель в настройках).': 'Daily free Gemini limit reached — it will work again tomorrow (or pick another model in Settings).',
+  'Слишком много запросов к Gemini подряд — подождите минуту.': 'Too many Gemini requests in a row — wait a minute.',
+  'Gemini сейчас перегружен — попробуйте через минуту.': 'Gemini is overloaded right now — try again in a minute.',
+  'Сбой на стороне Gemini': 'Gemini server error', '— попробуйте ещё раз.': '— try again.',
+  '— попробуйте переформулировать': '— try rephrasing',
   'Gemini не дал ответа': 'Gemini gave no answer', 'Gemini вернул ответ в неожиданном формате, попробуйте ещё раз': 'Gemini replied in an unexpected format, try again',
   'Не удалось найти таблицу КБЖУ на фото. Попробуйте снять ближе и ровнее.': 'Could not find a nutrition table in the photo. Try shooting closer and straighter.',
   'Не удалось прочитать цифры КБЖУ': 'Could not read the nutrition numbers',
@@ -244,40 +253,14 @@ const D = {
 };
 
 // Названия продуктов, дни программы и заметки на экране не переводятся (остаются как есть);
-// английские варианты нужны только для поиска по-английски. Упражнения переводятся (они есть и в D).
+// английские варианты нужны только для поиска по-английски. Упражнения берутся напрямую из D.
 const NAMES = {
-  // ---------- Упражнения ----------
-  'Жим штанги лёжа': 'Barbell bench press', 'Жим штанги на наклонной скамье': 'Incline barbell bench press', 'Жим гантелей лёжа': 'Dumbbell bench press',
-  'Жим гантелей на наклонной скамье': 'Incline dumbbell press', 'Разводка гантелей': 'Dumbbell fly', 'Сведение в кроссовере': 'Cable crossover',
-  'Отжимания на брусьях': 'Dips', 'Жим в тренажёре (грудь)': 'Machine chest press', 'Бабочка (пек-дек)': 'Pec deck',
-  'Подтягивания': 'Pull-ups', 'Тяга верхнего блока': 'Lat pulldown', 'Тяга штанги в наклоне': 'Bent-over barbell row', 'Тяга гантели одной рукой': 'One-arm dumbbell row',
-  'Тяга горизонтального блока': 'Seated cable row', 'Становая тяга': 'Deadlift', 'Тяга Т-грифа': 'T-bar row', 'Пуловер на блоке': 'Cable pullover', 'Гиперэкстензия': 'Back extension',
-  'Приседания со штангой': 'Barbell squat', 'Фронтальные приседания': 'Front squat', 'Жим ногами': 'Leg press', 'Румынская тяга': 'Romanian deadlift',
-  'Болгарские выпады': 'Bulgarian split squat', 'Выпады с гантелями': 'Dumbbell lunges', 'Разгибание ног': 'Leg extension', 'Сгибание ног лёжа': 'Lying leg curl',
-  'Сгибание ног сидя': 'Seated leg curl', 'Подъём на носки стоя': 'Standing calf raise', 'Подъём на носки сидя': 'Seated calf raise', 'Ягодичный мост': 'Hip thrust',
-  'Гакк-приседания': 'Hack squat', 'Жим штанги стоя': 'Overhead press', 'Жим гантелей сидя': 'Seated dumbbell press', 'Махи гантелями в стороны': 'Dumbbell lateral raise',
-  'Махи в кроссовере в сторону': 'Cable lateral raise', 'Обратные разводки': 'Reverse fly', 'Тяга к лицу': 'Face pull', 'Тяга штанги к подбородку': 'Upright row',
-  'Подъём штанги на бицепс': 'Barbell curl', 'Подъём гантелей на бицепс': 'Dumbbell curl', 'Молотки': 'Hammer curl', 'Подъём на бицепс на скамье Скотта': 'Preacher curl',
-  'Сгибания на блоке': 'Cable curl', 'Разгибания на блоке': 'Triceps pushdown', 'Французский жим': 'Skull crusher', 'Жим узким хватом': 'Close-grip bench press',
-  'Разгибание из-за головы': 'Overhead triceps extension', 'Отжимания от скамьи': 'Bench dips', 'Сгибания кистей со штангой': 'Barbell wrist curl',
-  'Разгибания кистей со штангой': 'Barbell reverse wrist curl', 'Скручивания': 'Crunches', 'Подъём ног в висе': 'Hanging leg raise', 'Планка': 'Plank',
-  'Скручивания на блоке': 'Cable crunch', 'Ролик': 'Ab wheel',
   // программа пользователя
   'Пн — Верх A': 'Mon — Upper A', 'Вт — Низ A': 'Tue — Lower A', 'Чт — Верх B': 'Thu — Upper B', 'Пт — Низ B': 'Fri — Lower B',
   'Грудь + толщина верха спины': 'Chest + upper-back thickness',
   'Квадрицепс + бицепс бедра. Разминка: 1–2 лёгких подхода сгибаний ног (40–50% рабочего веса, далеко от отказа) для разогрева коленей.': 'Quads + hamstrings. Warm-up: 1–2 light sets of leg curls (40–50% of working weight, far from failure) to warm up the knees.',
   'Квадрицепс + бицепс бедра': 'Quads + hamstrings',
   'Ширина спины + дельты + руки': 'Back width + delts + arms', 'Задняя цепь + приводящие': 'Posterior chain + adductors',
-  'Жим гантелей на наклонной скамье 30°': 'Incline dumbbell press 30°', 'Тяга гантели одной рукой с упором в скамью': 'One-arm dumbbell row, bench-supported',
-  'Жим в Смите лёжа': 'Smith machine bench press', 'Вертикальная тяга нейтральным хватом': 'Neutral-grip lat pulldown',
-  'Подъём гантелей на бицепс с супинацией': 'Dumbbell curl with supination', 'Разгибание рук с канатом на блоке': 'Rope triceps pushdown',
-  'Сгибания кистей на скамье ладонью вверх': 'Bench wrist curl, palms up', 'Разгибания кистей на скамье ладонью вниз': 'Bench reverse wrist curl, palms down',
-  'Приседания в Смите (пятки на блинах) / маятниковый присед': 'Smith squat (heels on plates) / pendulum squat',
-  'Жим ногами одной ногой (низкая стопа) / сплит-присед в Смите': 'Single-leg press (low foot) / Smith split squat',
-  'Скручивания в тренажёре / на блоке': 'Machine / cable crunch', 'Вертикальная тяга широким хватом': 'Wide-grip lat pulldown',
-  'Кроссовер / пэк-дэк': 'Cable crossover / pec deck', 'Махи в сторону на нижнем блоке': 'Low-cable lateral raise', 'Обратный пэк-дэк': 'Reverse pec deck',
-  'Разгибание рук из-за головы на блоке': 'Overhead cable triceps extension', 'Сведение ног в тренажёре': 'Hip adduction machine',
-  'Подъём на носки в жиме ногами': 'Calf raise on leg press', 'Подъём ног в упоре / висе': 'Captain’s chair / hanging leg raise',
   'RIR 1–2, отдых 3–4 мин': 'RIR 1–2, rest 3–4 min', 'На руку. Локоть 45–60°, можно на блоке. RIR 1': 'Per arm. Elbow 45–60°, cable is fine. RIR 1',
   'Последний подход в отказ': 'Last set to failure', 'В отказ, 60–90 с перед разгибаниями': 'To failure, 60–90 s before extensions',
   'В отказ, 60–90 с перед бицепсом': 'To failure, 60–90 s before curls', '14–20 кг, в отказ, сразу к разгибаниям': '14–20 kg, to failure, straight to extensions',
@@ -288,7 +271,6 @@ const NAMES = {
   'С лямками. RIR 1–2, отдых 3–4 мин': 'With straps. RIR 1–2, rest 3–4 min', 'Стопы чуть выше и шире. RIR 1–2': 'Feet slightly higher and wider. RIR 1–2',
   'Или лёжа. Последний подход в отказ': 'Or lying. Last set to failure', 'Пауза 1 с в растяжении. RIR 0–1': '1 s pause in the stretch. RIR 0–1',
   'Прямые ноги, пауза 1–2 с внизу, в отказ': 'Straight legs, 1–2 s pause at the bottom, to failure',
-
 };
 const FOOD_NAMES = {
   // ---------- Продукты ----------
@@ -363,22 +345,27 @@ export function tr(s) {
 }
 
 // Точный перевод названия (для поиска по-английски)
-export function trName(s) { return (isEn && (NAMES[s] || FOOD_NAMES[s])) || ''; }
+export function trName(s) { return (isEn && (NAMES[s] || FOOD_NAMES[s] || D[s])) || ''; }
 
 const ATTRS = ['placeholder', 'aria-label', 'title', 'alt'];
 const SKIP = '.msg, [data-notr], script, style';
 
+function translateAttr(el, a) {
+  if (!el.hasAttribute(a)) return;
+  const v = el.getAttribute(a), t = tr(v);
+  if (t !== v) el.setAttribute(a, t);
+}
 function translateTree(root) {
   if (root.nodeType === 3) { translateText(root); return; }
   if (root.nodeType !== 1 || root.closest?.(SKIP)) return;
-  for (const a of ATTRS) if (root.hasAttribute(a)) { const v = root.getAttribute(a), t = tr(v); if (t !== v) root.setAttribute(a, t); }
+  for (const a of ATTRS) translateAttr(root, a);
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode: (n) => (n.nodeType === 1 && n.matches(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
   });
   let n;
   while ((n = w.nextNode())) {
     if (n.nodeType === 3) translateText(n);
-    else for (const a of ATTRS) if (n.hasAttribute(a)) { const v = n.getAttribute(a), t = tr(v); if (t !== v) n.setAttribute(a, t); }
+    else for (const a of ATTRS) translateAttr(n, a);
   }
 }
 function translateText(node) {
@@ -395,7 +382,7 @@ export function startI18n() {
   new MutationObserver((list) => {
     for (const m of list) {
       if (m.type === 'characterData') translateText(m.target);
-      else if (m.type === 'attributes') translateTree(m.target);
+      else if (m.type === 'attributes') { if (!m.target.closest?.(SKIP)) translateAttr(m.target, m.attributeName); }
       else m.addedNodes.forEach(translateTree);
     }
   }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });

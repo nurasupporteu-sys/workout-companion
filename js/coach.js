@@ -4,6 +4,7 @@ import { icon } from './icons.js';
 import * as G from './gemini.js';
 import * as Agent from './agent.js';
 import { dayTotals } from './nutrition.js';
+import { latestWeight } from './more.js';
 import * as Strength from './strength.js';
 import * as Running from './running.js';
 import * as Media from './media.js';
@@ -171,7 +172,8 @@ function lockKeyboard() {
 function unlockKeyboard() {
   const body = document.body;
   if (!body.classList.contains('kb-open')) return;
-  const c = root.querySelector(':scope > .composer');
+  const c = root && root.querySelector(':scope > .composer');
+  if (!c) { body.classList.remove('kb-open'); return; }
   const cr = c.getBoundingClientRect();
   const c0 = chatTop(), st = root.scrollTop;
   kbAnim(KB_OUT);
@@ -234,7 +236,10 @@ function openChat(id) {
   state.chatId = id; pending = []; save(); render(true);
 }
 function deleteMedia(c) {
-  for (const m of c.msgs) (m.media || []).forEach((_, i) => MediaStore.del(`${m.ts}:${i}`).catch(() => {}));
+  for (const m of c.msgs) {
+    mediaParts.delete(m.ts);
+    (m.media || []).forEach((_, i) => MediaStore.del(`${m.ts}:${i}`).catch(() => {}));
+  }
 }
 async function deleteChat(id) {
   const c = state.chats.find((x) => x.id === id);
@@ -362,7 +367,7 @@ function md(text) {
 function contextText() {
   const p = state.profile;
   const t = dayTotals(todayKey());
-  const lastW = state.weights[state.weights.length - 1];
+  const lastW = latestWeight();
   return [
     `Цель: ${p.goal === 'gain' ? 'набор массы' : p.goal === 'loss' ? 'похудение' : 'поддержание'}. Пол ${p.sex === 'm' ? 'м' : 'ж'}, ${p.age} лет, рост ${p.height} см, вес ${lastW ? lastW.kg : p.weight} кг.`,
     `Норма: ${p.kcal} ккал, Б ${p.p} / Ж ${p.f} / У ${p.c} г.`,
@@ -425,8 +430,6 @@ function startVoice() {
 
 function wireComposer() {
   const input = root.querySelector('[data-input]');
-  const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; };
-  input.addEventListener('input', grow);
   // Пока печатаешь: над клавиатурой только поле ввода, меню-островок плавно уезжает вниз
   input.addEventListener('focus', lockKeyboard);
   // Касание (не прокрутка и не долгое нажатие) по неактивному полю открывает клавиатуру через
@@ -459,7 +462,6 @@ function wireComposer() {
     document.addEventListener('visibilitychange', guard);
   }
   input.addEventListener('blur', () => setTimeout(() => { if (!kbFocused()) unlockKeyboard(); }, 0));
-  input.addEventListener('input', fitKeyboard);
   input.addEventListener('input', syncComposer);
   // Нажатие «Отправить», скрепки и микрофона не убирает клавиатуру
   root.querySelectorAll('[data-send],[data-attach],[data-mic]').forEach((b) => b.addEventListener('pointerdown', (e) => { if (kbFocused()) e.preventDefault(); }));
@@ -639,24 +641,29 @@ async function ask(history, contextText) {
   const actions = [];
   const tag = Date.now();
   let snapped = false;
-  for (let step = 0; step < 8; step++) {
-    const content = await G.generateWithTools({ system: Agent.systemPrompt(contextText), contents, tools: Agent.TOOLS, temperature: 0.4 });
-    contents.push(content); // ответ модели целиком, вместе с подписями мыслей
-    const calls = content.parts.filter((p) => p.functionCall);
-    if (!calls.length) {
-      const text = content.parts.filter((p) => p.text && !p.thought).map((p) => p.text).join('').trim();
-      return { text: text || (actions.length ? 'Готово.' : '…'), actions, tag };
+  try {
+    for (let step = 0; step < 8; step++) {
+      const content = await G.generateWithTools({ system: Agent.systemPrompt(contextText), contents, tools: Agent.TOOLS, temperature: 0.4 });
+      contents.push(content); // ответ модели целиком, вместе с подписями мыслей
+      const calls = content.parts.filter((p) => p.functionCall);
+      if (!calls.length) {
+        const text = content.parts.filter((p) => p.text && !p.thought).map((p) => p.text).join('').trim();
+        return { text: text || (actions.length ? 'Готово.' : '…'), actions, tag };
+      }
+      const responses = [];
+      for (const { functionCall: fc } of calls) {
+        if (Agent.isMutating(fc.name) && !snapped) { Agent.snapshot(tag); snapped = true; }
+        const out = Agent.runTool(fc.name, fc.args);
+        if (out.actions) actions.push(...out.actions);
+        responses.push({ functionResponse: { name: fc.name, ...(fc.id ? { id: fc.id } : {}), response: out.result } });
+      }
+      contents.push({ role: 'user', parts: responses });
     }
-    const responses = [];
-    for (const { functionCall: fc } of calls) {
-      if (Agent.isMutating(fc.name) && !snapped) { Agent.snapshot(tag); snapped = true; }
-      const out = Agent.runTool(fc.name, fc.args);
-      if (out.actions) actions.push(...out.actions);
-      responses.push({ functionResponse: { name: fc.name, ...(fc.id ? { id: fc.id } : {}), response: out.result } });
-    }
-    contents.push({ role: 'user', parts: responses });
+    return { text: 'Сделал, что успел. Проверьте результат.', actions, tag };
+  } catch (e) {
+    if (snapped) Agent.undo(tag);
+    throw e;
   }
-  return { text: 'Сделал, что успел. Проверьте результат.', actions, tag };
 }
 
 async function send(text) {

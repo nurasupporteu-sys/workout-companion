@@ -9,7 +9,7 @@ function db() {
       const r = indexedDB.open(DB, 1);
       r.onupgradeneeded = () => r.result.createObjectStore(STORE);
       r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
+      r.onerror = () => { dbp = null; reject(r.error); };
     });
     // просим браузер не вычищать данные при нехватке места
     navigator.storage?.persist?.().catch(() => {});
@@ -31,4 +31,3 @@ function tx(mode, fn) {
 export const put = (key, value) => tx('readwrite', (s) => s.put(value, key));
 export const get = (key) => tx('readonly', (s) => s.get(key));
 export const del = (key) => tx('readwrite', (s) => s.delete(key));
-export const clear = () => tx('readwrite', (s) => s.clear());

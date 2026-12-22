@@ -6,8 +6,8 @@ import { trName } from './i18n.js';
 import { streakButton, openStreak } from './streak.js';
 import * as G from './gemini.js';
 import {
-  $, esc, uid, todayKey, shiftKey, prettyDate, shortDate, num, r0, r1, fmt1,
-  sheet, confirmSheet, toast, pickPhoto, fileToJpegBase64, vibrate, bindSwipe, swipeBusy,
+  esc, uid, todayKey, parseKey, shiftKey, prettyDate, shortDate, num, r0, r1, fmt1,
+  sheet, toast, pickPhoto, fileToJpegBase64, drawScaled, vibrate, bindSwipe, swipeBusy,
 } from './util.js';
 
 export const MEALS = [
@@ -46,7 +46,7 @@ function addEntry(meal, food, g, extra = {}) {
 }
 
 // ---------- Продукты ----------
-export function allFoods() {
+function allFoods() {
   return [...Object.values(state.foods), ...BASE_FOODS];
 }
 export function foodById(id) {
@@ -240,7 +240,9 @@ function openEntry(id) {
   const e = list.find((x) => x.id === id);
   if (!e) return;
   const food = foodById(e.foodId);
-  const per100 = food || { kcal: (e.kcal / e.g) * 100, p: (e.p / e.g) * 100, f: (e.f / e.g) * 100, c: (e.c / e.g) * 100 };
+  const per100 = food || (e.g > 0
+    ? { kcal: (e.kcal / e.g) * 100, p: (e.p / e.g) * 100, f: (e.f / e.g) * 100, c: (e.c / e.g) * 100 }
+    : { kcal: 0, p: 0, f: 0, c: 0 });
   const s = sheet(`
     <h2>${esc(e.name)}</h2>
     ${amountBlock(per100, e.g)}
@@ -325,7 +327,7 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi }) {
   });
   const list = s.el.querySelector('[data-list]');
   const q = s.el.querySelector('[data-q]');
-  const expand = compactSheet(s.el, list, q);
+  compactSheet(s.el, list, q);
   const getFood = (id) => foodById(id) || offCache.get(id);
   const defG = (f, g) => g || f.servingG || 100;
 
@@ -417,7 +419,7 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi }) {
       const res = searchFoods(text);
       list.innerHTML = (res.length ? res.map((f) => R(f)).join('') : '<p class="muted center">В базе не нашлось.</p>') +
         `<button class="btn ghost block" data-off>Искать «${esc(text)}» в Open Food Facts</button>`;
-      list.querySelector('[data-off]').addEventListener('click', () => searchOFF(text, list, R));
+      list.querySelector('[data-off]').addEventListener('click', () => searchOFF(text, list, R, () => list.isConnected && q.value.trim() === text));
     }
   };
   list.addEventListener('click', (ev) => {
@@ -487,7 +489,7 @@ function compactSheet(body, list, q) {
 export function customFood({ data = {}, onSaved, title = 'Свой продукт', note = '' }) {
   const s = sheet(`
     <h2>${esc(title)}</h2>
-    ${note ? `<p class="muted small">${note}</p>` : ''}
+    ${note ? `<p class="muted small">${esc(note)}</p>` : ''}
     <label class="field"><span>Название</span><input data-f="name" value="${esc(data.name || '')}" placeholder="Напр. Protein jogurt Pilos"></label>
     <p class="muted small">Значения на 100 г</p>
     <div class="grid4">
@@ -528,9 +530,9 @@ function capturePhoto({ title = 'Фото этикетки', hint = 'Табли�
     let stream = null, done = false;
     const finish = (v) => { if (done) return; done = true; stream && stream.getTracks().forEach((t) => t.stop()); resolve(v); };
     const s = sheet(`
-      <h2>${title}</h2>
+      <h2>${esc(title)}</h2>
       <div class="scanner label-cam"><video playsinline muted autoplay></video>${frame ? '<div class="label-frame"></div>' : ''}<div class="cam-flash"></div></div>
-      <p class="muted small center" data-status>${hint}</p>
+      <p class="muted small center" data-status>${esc(hint)}</p>
       <div class="cam-bar">
         <button class="btn ghost sm" data-gallery>${icon('image')} Галерея</button>
         <button class="shutter" data-shot aria-label="Сделать снимок"></button>
@@ -546,13 +548,9 @@ function capturePhoto({ title = 'Фото этикетки', hint = 'Табли�
     });
     s.el.querySelector('[data-shot]').addEventListener('click', () => {
       if (!stream || !video.videoWidth) return;
-      const k = Math.min(1, max / Math.max(video.videoWidth, video.videoHeight));
-      const c = document.createElement('canvas');
-      c.width = Math.round(video.videoWidth * k); c.height = Math.round(video.videoHeight * k);
-      c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
       vibrate(20);
       s.el.querySelector('.cam-flash').classList.add('go');
-      const b64 = c.toDataURL('image/jpeg', 0.9).split(',')[1];
+      const b64 = drawScaled(video, video.videoWidth, video.videoHeight, max, 0.9).split(',')[1];
       setTimeout(() => { finish(b64); s.close(); }, 180);
     });
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false })
@@ -601,12 +599,12 @@ function loadZXing() {
     const s = document.createElement('script');
     s.src = 'vendor/zxing.min.js';
     s.onload = () => res(window.ZXing);
-    s.onerror = () => rej(new Error('Не удалось загрузить сканер'));
+    s.onerror = () => { zxingLoaded = null; s.remove(); rej(new Error('Не удалось загрузить сканер')); };
     document.head.appendChild(s);
   });
 }
 async function barcodeFlow(onPick) {
-  let reader = null;
+  let reader = null, closed = false;
   const s = sheet(`
     <h2>Штрих-код</h2>
     <div class="scanner"><video playsinline muted></video><div class="scan-line"></div></div>
@@ -614,7 +612,7 @@ async function barcodeFlow(onPick) {
     <div class="row">
       <input data-code inputmode="numeric" placeholder="или введите цифры" autocomplete="off">
       <button class="btn primary" data-find>Найти</button>
-    </div>`, { onClose: () => reader && reader.reset() });
+    </div>`, { onClose: () => { closed = true; reader && reader.reset(); } });
   const found = (code) => {
     if (reader) reader.reset();
     s.close();
@@ -626,6 +624,7 @@ async function barcodeFlow(onPick) {
   });
   try {
     const ZX = await loadZXing();
+    if (closed) return;
     const hints = new Map();
     hints.set(ZX.DecodeHintType.POSSIBLE_FORMATS, [ZX.BarcodeFormat.EAN_13, ZX.BarcodeFormat.EAN_8, ZX.BarcodeFormat.UPC_A, ZX.BarcodeFormat.UPC_E]);
     reader = new ZX.BrowserMultiFormatReader(hints, 300);
@@ -634,10 +633,11 @@ async function barcodeFlow(onPick) {
       { video: { facingMode: 'environment', width: { ideal: 1280 } } },
       s.el.querySelector('video'),
       (result) => {
-        if (result && !done) { done = true; vibrate(40); found(result.getText()); }
+        if (result && !done && !closed) { done = true; vibrate(40); found(result.getText()); }
       });
+    if (closed) reader.reset();
   } catch (e) {
-    s.el.querySelector('[data-status]').textContent = 'Камера недоступна: ' + (e.message || e) + '. Введите цифры вручную.';
+    if (!closed) s.el.querySelector('[data-status]').textContent = 'Камера недоступна: ' + (e.message || e) + '. Введите цифры вручную.';
   }
 }
 
@@ -680,11 +680,12 @@ function notFound(code, onPick, why = 'Этого штрих-кода нет в 
   s.el.querySelector('[data-manual]').addEventListener('click', () => { s.close(); customFood({ data: { barcode: code }, onSaved: onPick }); });
 }
 
-async function searchOFF(text, list, row) {
+async function searchOFF(text, list, row, isFresh) {
   list.innerHTML = '<div class="loading"><div class="spinner"></div><p>Ищу в Open Food Facts…</p></div>';
   try {
     const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(text)}&search_simple=1&json=1&page_size=25&fields=code,product_name,brands,nutriments,serving_quantity`;
     const data = await (await fetch(url)).json();
+    if (!isFresh()) return;
     const items = (data.products || []).filter((p) => p.product_name && p.nutriments && p.nutriments['energy-kcal_100g'] != null);
     if (!items.length) { list.innerHTML = '<p class="muted center">Ничего не нашлось. Попробуйте фото этикетки.</p>'; return; }
     list.innerHTML = '<p class="muted small">Данные вносят пользователи — сверяйте с упаковкой.</p>';
@@ -699,7 +700,7 @@ async function searchOFF(text, list, row) {
       list.insertAdjacentHTML('beforeend', row(f));
     }
   } catch {
-    list.innerHTML = '<p class="muted center">Нет связи с Open Food Facts.</p>';
+    if (isFresh()) list.innerHTML = '<p class="muted center">Нет связи с Open Food Facts.</p>';
   }
 }
 
@@ -780,7 +781,7 @@ async function runEstimate(meal, fn, chooseMeal) {
 // ---------- Календарь: быстрый переход к любому дню ----------
 const MONTHS_NOM = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 function openCalendar() {
-  const sel = parseKeyLocal(day);
+  const sel = parseKey(day);
   let y = sel.getFullYear(), m = sel.getMonth();
   const s = sheet('');
   const draw = () => {
@@ -817,9 +818,4 @@ function openCalendar() {
   };
   draw();
 }
-function parseKeyLocal(k) {
-  const [a, b, c] = k.split('-').map(Number);
-  return new Date(a, b - 1, c);
-}
-
 export function goToday() { day = todayKey(); }

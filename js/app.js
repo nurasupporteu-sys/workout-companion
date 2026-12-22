@@ -1,7 +1,6 @@
 import { state } from './store.js';
 import { applyTheme } from './theme.js';
 import { startI18n } from './i18n.js';
-startI18n();
 import * as Nutrition from './nutrition.js';
 import * as Strength from './strength.js';
 import * as Running from './running.js';
@@ -37,6 +36,7 @@ window.addEventListener('scroll', markScrolled, { passive: true });
 
 function show(tab) {
   if (!TABS[tab]) tab = 'food';
+  if (current === 'gym' && tab !== 'gym') Strength.leave();
   const order = Object.keys(TABS), dir = current ? Math.sign(order.indexOf(tab) - order.indexOf(current)) : 0;
   current = tab;
   document.querySelectorAll('.view').forEach((v) => (v.hidden = v.dataset.view !== tab));
@@ -69,6 +69,7 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+startI18n();
 applyTheme();
 Timer.restore();
 show(state.activeWorkout ? 'gym' : (location.hash.slice(1) || 'food'));

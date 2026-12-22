@@ -3,7 +3,10 @@ import { state, save } from './store.js';
 import { icon } from './icons.js';
 import { trName } from './i18n.js';
 import { BASE_EXERCISES, MUSCLE_GROUPS } from './exercises.js';
-import { $, esc, uid, todayKey, parseKey, shiftKey, prettyDate, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast, vibrate, fmtDuration, segPill, bindSwipe, swipeBusy } from './util.js';
+import {
+  esc, uid, todayKey, prettyDate, shortDate, mondayOf, weekLabel, plural, hoursMin,
+  num, r0, r1, fmt1, sheet, confirmSheet, toast, vibrate, fmtDuration, segPill, bindSwipe, swipeBusy,
+} from './util.js';
 import * as Timer from './timer.js';
 import { enableReorder, moveItem, normalizeSS } from './reorder.js';
 
@@ -48,7 +51,7 @@ function pickExercise(onPick) {
   draw();
 }
 
-export function newExercise(name, onDone) {
+function newExercise(name, onDone) {
   const s = sheet(`
     <h2>Новое упражнение</h2>
     <label class="field"><span>Название</span><input data-n value="${esc(name || '')}"></label>
@@ -114,6 +117,11 @@ let homeView = 'list';      // 'list' — тренировки, 'progress' — �
 let histFilter = 'all';     // 'all' или id шаблона
 let weeksShown = 6;
 const openW = new Set();    // раскрытые карточки истории
+
+export function leave() {
+  clearInterval(tick);
+  tick = null;
+}
 
 export function render(el) {
   root = el || root;
@@ -237,36 +245,13 @@ function tplKey(w) {
   return w.templateId && state.templates.some((t) => t.id === w.templateId) ? w.templateId : 'other';
 }
 
-const MONTHS_G = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
-function mondayOf(ts) {
-  const d = new Date(ts); d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return todayKey(d);
-}
-function weekLabel(mon) {
-  const cur = mondayOf(Date.now());
-  if (mon === cur) return 'Эта неделя';
-  if (mon === shiftKey(cur, -7)) return 'Прошлая неделя';
-  const a = parseKey(mon), b = parseKey(shiftKey(mon, 6));
-  return a.getMonth() === b.getMonth()
-    ? `${a.getDate()}–${b.getDate()} ${MONTHS_G[b.getMonth()]}`
-    : `${a.getDate()} ${MONTHS_G[a.getMonth()]} – ${b.getDate()} ${MONTHS_G[b.getMonth()]}`;
-}
-function plural(n, one, few, many) {
-  const m10 = n % 10, m100 = n % 100;
-  return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
-}
 const tons = (kg) => `${fmt1(kg / 1000)} т`;
-function hoursMin(sec) {
-  const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
-  return h ? `${h} ч ${m} мин` : `${m} мин`;
-}
 
 // Предыдущая тренировка того же дня программы — для сравнения тоннажа
-function prevSame(w) {
+function prevSame(w, hist) {
   const k = tplKey(w);
   if (k === 'other') return null;
-  return finished().find((x) => x.start < w.start && x.templateId === w.templateId) || null;
+  return hist.find((x) => x.start < w.start && x.templateId === w.templateId) || null;
 }
 
 function weeksHtml() {
@@ -290,16 +275,16 @@ function weeksHtml() {
     return `<section class="card hweek">
       <div class="hweek-head"><h3>${weekLabel(mon)}</h3><span class="muted small">${count} · ${tons(vol)} · ${hoursMin(dur)}</span></div>
       ${isCur && histFilter === 'all' && state.templates.length ? `<div class="hweek-bar"><i style="width:${Math.min(100, (ws.length / perWeek) * 100)}%"></i></div>` : ''}
-      ${ws.map(workoutRow).join('')}
+      ${ws.map((w) => workoutRow(w, all)).join('')}
     </section>`;
   }).join('');
   const more = weeks.length > weeksShown ? '<button class="btn ghost block" data-more-weeks>Показать ещё</button>' : '';
   return (html || '<section class="card"><p class="muted">Нет тренировок с этим фильтром.</p></section>') + more;
 }
 
-function workoutRow(w) {
+function workoutRow(w, all) {
   const vol = workoutVolume(w);
-  const p = prevSame(w);
+  const p = prevSame(w, all);
   let delta = '';
   if (p) {
     const pv = workoutVolume(p);
@@ -322,8 +307,8 @@ function workoutRow(w) {
 }
 
 // ---------- Вкладка «Прогресс» ----------
-function exStats(exId) {
-  const pts = finished().slice().reverse().map((w) => {
+function exStats(exId, hist = finished()) {
+  const pts = hist.slice().reverse().map((w) => {
     const e = w.exercises.find((x) => x.exId === exId);
     if (!e || !e.sets.length) return null;
     const top = e.sets.reduce((a, s) => (e1rm(s.kg, s.reps) > e1rm(a.kg, a.reps) ? s : a));
@@ -353,7 +338,7 @@ function progressHtml() {
   const last30 = hist.filter((w) => w.start >= since);
   const ids = [];
   for (const w of hist) for (const e of w.exercises) if (e.sets.length && !ids.includes(e.exId)) ids.push(e.exId);
-  const rows = ids.map((id) => ({ id, pts: exStats(id) })).filter((r) => r.pts.length);
+  const rows = ids.map((id) => ({ id, pts: exStats(id, hist) })).filter((r) => r.pts.length);
   // Рекорды за последние 30 дней — те, что побили всё, что было до них
   const fresh = [];
   for (const r of rows) {
@@ -392,7 +377,7 @@ function progressHtml() {
 
 // ---------- Шаблоны ----------
 // Название связки по числу упражнений: 2 — суперсет, 3 — мегасет, 4 — ультрасет, 5 и больше — гигасет
-export function setName(n) {
+function setName(n) {
   return n >= 5 ? 'Гигасет' : n === 4 ? 'Ультрасет' : n === 3 ? 'Мегасет' : 'Суперсет';
 }
 function runSize(list, i) {
@@ -408,7 +393,7 @@ function runSize(list, i) {
 function ssToggle(attr, on, prevName) {
   return `<label class="ss-toggle${on ? ' on' : ''}">
     <span class="ss-link">${icon('link')}</span>
-    <span class="ss-text">${on ? 'В суперсете' : 'Суперсет'}<small>${esc(prevName)}</small></span>
+    <span class="ss-text">${on ? 'В суперсете' : 'Суперсет'}<small>с предыдущим: ${esc(prevName)}</small></span>
     <input type="checkbox" class="switch sm" ${attr} ${on ? 'checked' : ''}>
   </label>`;
 }
@@ -807,7 +792,8 @@ function exMenu(i) {
       const r = groupRest(w.exercises, groupOf(w, i - 1).filter((k) => k !== i));
       setGroupRest(w, groupOf(w, i), r); restInp.value = r;
     } else {
-      cur.ss = uid();
+      const old = cur.ss, nid = uid();
+      for (let j = i; j < w.exercises.length && w.exercises[j].ss === old; j++) w.exercises[j].ss = nid;
       normalizeSS(w.exercises);
       setGroupRest(w, groupOf(w, i), typed);
     }
@@ -821,7 +807,7 @@ function exMenu(i) {
     wexAnim = { i, join: ssb.checked };
     renderActive();
   });
-  s.el.querySelector('[data-rm]').addEventListener('click', () => { w.exercises.splice(i, 1); s.close(); });
+  s.el.querySelector('[data-rm]').addEventListener('click', () => { w.exercises.splice(i, 1); normalizeSS(w.exercises); s.close(); });
 }
 
 async function finishWorkout() {
@@ -861,7 +847,7 @@ function newRecords(w) {
     const max = Math.max(...e.sets.map((s) => s.kg));
     const name = exById(e.exId).name;
     if (max > prevMax) out.push(`${name}: макс. вес ${fmt1(max)} кг`);
-    else if (best > prevBest) out.push(`${name}: расчётный 1ПМ ${fmt1(best)} кг`);
+    else if (best > prevBest + 0.01) out.push(`${name}: расчётный 1ПМ ${fmt1(best)} кг`);
   }
   return out;
 }
@@ -869,6 +855,7 @@ function newRecords(w) {
 // ---------- Просмотр ----------
 function showWorkout(id) {
   const w = state.workouts.find((x) => x.id === id);
+  if (!w) return;
   const s = sheet(`<h2>${esc(w.name)}</h2>
     <p class="muted">${prettyDate(todayKey(new Date(w.start)))} · ${fmtDuration((w.end - w.start) / 1000)} · ${fmt1(workoutVolume(w) / 1000)} т</p>
     ${w.exercises.map((e) => `<div class="hist-ex"><b>${esc(exById(e.exId).name)}</b><span>${e.sets.map(setStr).join(', ')}</span></div>`).join('')}

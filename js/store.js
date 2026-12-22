@@ -5,6 +5,9 @@ const DEFAULTS = () => ({
   v: 1,
   settings: {
     theme: 'system',          // system | light | dark
+    bg: 'plain',              // plain | color
+    lang: 'ru',               // ru | en
+    mealsFolded: {},
     geminiKey: '',
     geminiModel: '',
     shareContext: true,       // передавать Gemini ваши данные

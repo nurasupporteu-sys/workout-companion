@@ -30,7 +30,7 @@ async function call(path, body, retries = 3) {
       });
     } catch (e) {
       clearTimeout(timer);
-      if (attempt < retries) { await sleep(WAIT[attempt]); continue; }
+      if (attempt < retries) { await sleep(WAIT[attempt] || WAIT[WAIT.length - 1]); continue; }
       throw Object.assign(new Error(e && e.name === 'AbortError' ? 'Gemini долго не отвечает, попробуйте ещё раз' : 'Нет связи с Gemini — проверьте интернет'), { transient: true });
     }
     clearTimeout(timer);
@@ -43,7 +43,7 @@ async function call(path, body, retries = 3) {
     if (transient && attempt < retries) {
       // Gemini иногда сам говорит, сколько подождать: «retry in 12.3s»
       const hint = +((msg.match(/retry in ([\d.]+)s/i) || [])[1] || 0) * 1000;
-      await sleep(Math.min(hint || WAIT[attempt], 20000));
+      await sleep(Math.min(hint || WAIT[attempt] || WAIT[WAIT.length - 1], 20000));
       continue;
     }
     let text = 'Gemini: ' + msg;
@@ -165,7 +165,7 @@ export async function generate({ system, contents, json = false, temperature }) 
   const text = textOf(data);
   if (!json) return text;
   try {
-    return JSON.parse(text.replace(/^```(json)?|```$/g, '').trim());
+    return JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, '').trim());
   } catch {
     throw new Error('Gemini вернул ответ в неожиданном формате, попробуйте ещё раз');
   }
@@ -228,11 +228,4 @@ export async function estimatePhoto(b64, hint) {
     contents: [{ role: 'user', parts: [image(b64), { text: `${hint ? 'Подсказка: ' + hint + '. ' : ''}Определи блюда на фото. ${ESTIMATE_JSON}` }] }],
   });
   return r.items || [];
-}
-
-// 4) Чат-тренер
-export async function chat(history, contextText) {
-  const system = `Ты — персональный тренер и нутрициолог в приложении Workout Companion. ${isEn ? 'Отвечай по-английски (in English)' : 'Отвечай по-русски'}, коротко и по делу, списками где уместно. Даёшь советы по технике упражнений в зале, программе тренировок, беговым тренировкам и питанию для набора массы. Если вопрос касается боли или травмы — советуй обратиться к врачу. Не выдумывай данные пользователя.${contextText ? '\n\nДанные пользователя из приложения:\n' + contextText : ''}`;
-  const contents = history.slice(-30).map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
-  return generate({ system, contents, temperature: 0.7 });
 }

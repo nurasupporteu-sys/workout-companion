@@ -1,10 +1,10 @@
 // Огонёк серии: сколько дней подряд в дневнике питания есть записи.
 // Серия жива, пока записан сегодняшний или вчерашний день (сегодня ещё можно успеть).
 import { state } from './store.js';
-import { todayKey, shiftKey, sheet } from './util.js';
+import { todayKey, shiftKey, sheet, plural } from './util.js';
 
 // Уровни огонька: чем дольше серия, тем «горячее» пламя
-export const LEVELS = [
+const LEVELS = [
   { min: 0, name: 'Погас', o: ['#c3c7d1', '#8d929f'], k: ['#e2e4ea', '#b4b8c3'] },
   { min: 1, name: 'Искра', o: ['#ffd76e', '#ffa11c'], k: ['#fff6c4', '#ffd76e'] },
   { min: 3, name: 'Огонёк', o: ['#ffb12e', '#ff5b1f'], k: ['#ffe58a', '#ffb12e'] },
@@ -13,11 +13,12 @@ export const LEVELS = [
   { min: 30, name: 'Синее пламя', o: ['#5ad1ff', '#1f5bff'], k: ['#f2fbff', '#8fe3ff'], glow: '#2f8bff' },
   { min: 100, name: 'Звёздное пламя', o: ['#d68bff', '#6a2bff'], k: ['#fff0ff', '#f1a8ff'], glow: '#a24dff' },
 ];
-export const levelOf = (n) => LEVELS.reduce((a, l, i) => (n >= l.min ? i : a), 0);
+const levelOf = (n) => LEVELS.reduce((a, l, i) => (n >= l.min ? i : a), 0);
+const dayWord = (n) => plural(n, 'день', 'дня', 'дней');
 
 const logged = (k) => (state.diary[k] || []).length > 0;
 
-export function streakInfo() {
+function streakInfo() {
   const today = todayKey();
   const todayDone = logged(today);
   let k = todayDone ? today : shiftKey(today, -1), cur = 0;
@@ -31,7 +32,7 @@ export function streakInfo() {
 
 let gid = 0;
 // SVG-огонёк уровня lv: внешнее пламя + светлая сердцевина, свои градиенты на каждый экземпляр
-export function flameSvg(lv, cls = '') {
+function flameSvg(lv, cls = '') {
   const L = LEVELS[lv], id = 'fl' + ++gid;
   return `<svg class="flame lv${lv} ${cls}" viewBox="0 0 24 24" aria-hidden="true">
     <defs>
@@ -49,13 +50,8 @@ export function flameSvg(lv, cls = '') {
 export function streakButton() {
   const s = streakInfo();
   const L = LEVELS[s.level];
-  return `<button class="streak-btn lv${s.level}${s.todayDone || !s.cur ? '' : ' waiting'}" data-streak style="${L.glow ? `--glow:${L.glow}` : ''}" aria-label="Серия: ${s.cur} ${plural(s.cur)} подряд">
+  return `<button class="streak-btn lv${s.level}${s.todayDone || !s.cur ? '' : ' waiting'}" data-streak style="${L.glow ? `--glow:${L.glow}` : ''}" aria-label="Серия: ${s.cur} ${dayWord(s.cur)} подряд">
     ${flameSvg(s.level)}<b>${s.cur}</b></button>`;
-}
-
-export function plural(n) {
-  const a = n % 10, b = n % 100;
-  return a === 1 && b !== 11 ? 'день' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? 'дня' : 'дней';
 }
 
 export function openStreak() {
@@ -73,7 +69,7 @@ export function openStreak() {
     <div class="streak-hero lv${s.level}" style="${L.glow ? `--glow:${L.glow}` : ''}">
       ${flameSvg(s.level, 'big')}
       <div class="streak-num">${s.cur}</div>
-      <div class="streak-sub">${plural(s.cur)} подряд · ${L.name}</div>
+      <div class="streak-sub">${dayWord(s.cur)} подряд · ${L.name}</div>
       <p class="streak-status${s.todayDone ? ' ok' : ''}">${status}</p>
     </div>
     <div class="streak-stats">
@@ -81,7 +77,7 @@ export function openStreak() {
       <div><b>${s.total}</b><span>Всего дней с записями</span></div>
     </div>
     ${next ? `<div class="streak-next">
-      <div class="sn-top"><span>До уровня «${next.name}»</span><b>ещё ${next.min - s.cur} ${plural(next.min - s.cur)}</b></div>
+      <div class="sn-top"><span>До уровня «${next.name}»</span><b>ещё ${next.min - s.cur} ${dayWord(next.min - s.cur)}</b></div>
       <div class="bar"><i style="width:${Math.min(100, ((s.cur - L.min) / (next.min - L.min)) * 100)}%"></i></div>
     </div>` : '<p class="muted center small">Максимальный уровень — вы легенда!</p>'}
     <h3>Последние 4 недели</h3>
@@ -94,7 +90,7 @@ export function openStreak() {
       ${LEVELS.slice(1).map((l, i) => {
         const lv = i + 1;
         return `<div class="sl-row${lv === s.level ? ' cur' : ''}${lv > s.level ? ' locked' : ''}">
-          ${flameSvg(lv)}<span class="sl-name">${l.name}</span><span class="sl-min">от ${l.min} ${plural(l.min)}</span></div>`;
+          ${flameSvg(lv)}<span class="sl-name">${l.name}</span><span class="sl-min">от ${l.min} ${dayWord(l.min)}</span></div>`;
       }).join('')}
     </div>
     <p class="muted small center">День засчитывается, если в дневнике есть хотя бы одна запись.</p>`, { tall: true });

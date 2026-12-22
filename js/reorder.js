@@ -34,6 +34,11 @@ export function enableReorder(container, { item, scroller, onMove }) {
   const items = () => [...container.querySelectorAll(item)];
   const point = (e) => (e.touches ? e.touches[0] || e.changedTouches[0] : e);
 
+  function unbindMouse() {
+    window.removeEventListener('mousemove', move);
+    window.removeEventListener('mouseup', end);
+  }
+
   function start(e) {
     if (drag || (e.touches && e.touches.length > 1) || (e.button !== undefined && e.button !== 0)) return;
     const el = e.target.closest(item);
@@ -43,6 +48,10 @@ export function enableReorder(container, { item, scroller, onMove }) {
     arm = { el, x0: p.clientX, y0: p.clientY, x: p.clientX, y: p.clientY };
     el.classList.add('arming');
     arm.timer = setTimeout(activate, HOLD_MS);
+    if (!e.touches) {
+      window.addEventListener('mousemove', move);
+      window.addEventListener('mouseup', end);
+    }
   }
 
   function cancelArm() {
@@ -151,7 +160,7 @@ export function enableReorder(container, { item, scroller, onMove }) {
     const p = point(e);
     if (arm) {
       arm.x = p.clientX; arm.y = p.clientY;
-      if (Math.hypot(p.clientX - arm.x0, p.clientY - arm.y0) > SLOP) cancelArm();
+      if (Math.hypot(p.clientX - arm.x0, p.clientY - arm.y0) > SLOP) { cancelArm(); unbindMouse(); }
       return;
     }
     if (!drag) return;
@@ -162,6 +171,7 @@ export function enableReorder(container, { item, scroller, onMove }) {
 
   function end(e) {
     cancelArm();
+    unbindMouse();
     if (!drag) return;
     e && e.stopPropagation();
     const d = drag;
@@ -202,16 +212,7 @@ export function enableReorder(container, { item, scroller, onMove }) {
   container.addEventListener('touchend', end);
   container.addEventListener('touchcancel', end);
   container.addEventListener('mousedown', start);
-  window.addEventListener('mousemove', move);
-  window.addEventListener('mouseup', end);
   container.addEventListener('contextmenu', (e) => { if (arm || drag) e.preventDefault(); });
-  // снимаем оконные слушатели, когда контейнер исчезает из документа
-  const gc = setInterval(() => {
-    if (container.isConnected) return;
-    clearInterval(gc);
-    window.removeEventListener('mousemove', move);
-    window.removeEventListener('mouseup', end);
-  }, 2000);
 }
 
 // ---------- Суперсеты в массиве упражнений с полем ss ----------

@@ -2,16 +2,27 @@
 import { state, save, saveNow, exportData, importData } from './store.js';
 import { icon } from './icons.js';
 import * as G from './gemini.js';
-import { MEALS, pickFood, customFood, saveFood, calc, photoFlow } from './nutrition.js';
+import { pickFood, customFood, saveFood, calc, photoFlow } from './nutrition.js';
 import { applyTheme } from './theme.js';
 import { LANG } from './i18n.js';
-import { esc, uid, todayKey, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast, segPill } from './util.js';
+import { esc, todayKey, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast, segPill } from './util.js';
 
 let root = null;
 
+export function latestWeight() {
+  return state.weights.reduce((best, w) => (!best || w.date > best.date ? w : best), null);
+}
+export function setWeight(kg, date) {
+  state.weights = state.weights.filter((w) => w.date !== date).concat({ date, kg: r1(kg) })
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const last = state.weights[state.weights.length - 1];
+  if (last) state.profile.weight = last.kg;
+  save();
+}
+
 export function render(el) {
   root = el || root;
-  const lastW = state.weights[state.weights.length - 1];
+  const lastW = latestWeight();
   root.innerHTML = `
     <header class="top"><h1>Ещё</h1></header>
     <section class="card menu">
@@ -125,13 +136,13 @@ function weight() {
       const kg = num(s.el.querySelector('[data-kg]').value);
       const date = s.el.querySelector('[data-date]').value || todayKey();
       if (kg < 30 || kg > 300) return toast('Введите вес в кг');
-      state.weights = state.weights.filter((w) => w.date !== date).concat({ date, kg: r1(kg) });
-      const latest = [...state.weights].sort((a, b) => a.date.localeCompare(b.date)).pop();
-      state.profile.weight = latest.kg;
-      save(); draw(); render();
+      setWeight(kg, date); draw(); render();
     });
     s.el.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => {
-      state.weights = state.weights.filter((w) => w.date !== b.dataset.rm); save(); draw();
+      state.weights = state.weights.filter((w) => w.date !== b.dataset.rm);
+      const last = latestWeight();
+      if (last) state.profile.weight = last.kg;
+      save(); draw(); render();
     }));
   };
   draw();

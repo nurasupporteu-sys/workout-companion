@@ -1,6 +1,8 @@
 // Голосовой ввод: запись с микрофона (с живыми уровнями громкости для «волны») и расшифровка через Gemini.
 // Встроенное распознавание iOS в приложении с экрана «Домой» почти не работает, поэтому всегда так.
 // Звук перед отправкой переводим в WAV 16 кГц моно — формат, который Gemini точно принимает.
+import { blobToBase64 } from './util.js';
+
 let cur = null;   // { stop(send), cancel() }
 
 export const active = () => !!cur;
@@ -10,13 +12,19 @@ export function cancel() { cur && cur.cancel(); }
 export async function start(opts) {
   if (cur) return;
   if (!navigator.mediaDevices || !window.MediaRecorder) return opts.onError('Голосовой ввод не поддерживается на этом устройстве');
-  cur = { stop: () => {}, cancel: () => {} };
+  let aborted = false;
+  cur = { stop: () => { aborted = true; }, cancel: () => { aborted = true; } };
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch {
     cur = null;
     return opts.onError('Нет доступа к микрофону — разрешите его в настройках iPhone для этого приложения');
+  }
+  if (aborted) {
+    stream.getTracks().forEach((t) => t.stop());
+    cur = null;
+    return opts.onState('idle');
   }
   // Уровень громкости для полосок
   const AC = window.AudioContext || window.webkitAudioContext;
@@ -52,7 +60,7 @@ export async function start(opts) {
     let text = '';
     try {
       const wav = await toWav(new Blob(chunks, { type: mr.mimeType || chunks[0].type }));
-      text = await opts.transcribe(await b64(wav), 'audio/wav');
+      text = await opts.transcribe(await blobToBase64(wav), 'audio/wav');
       if (!text) opts.onError('Не расслышал — попробуйте ещё раз');
     } catch (e) {
       opts.onError((e && e.message) || 'Не удалось распознать речь');
@@ -73,8 +81,12 @@ export async function start(opts) {
 async function toWav(blob) {
   const AC = window.AudioContext || window.webkitAudioContext;
   const ac = new AC();
-  const buf = await new Promise((res, rej) => blob.arrayBuffer().then((ab) => ac.decodeAudioData(ab, res, rej)));
-  ac.close && ac.close();
+  let buf;
+  try {
+    buf = await new Promise((res, rej) => blob.arrayBuffer().then((ab) => ac.decodeAudioData(ab, res, rej), rej));
+  } finally {
+    ac.close && ac.close().catch(() => {});
+  }
   const rate = 16000, ratio = buf.sampleRate / rate, n = Math.floor(buf.length / ratio);
   const chs = [...Array(buf.numberOfChannels)].map((_, i) => buf.getChannelData(i));
   const out = new DataView(new ArrayBuffer(44 + n * 2));
@@ -90,13 +102,4 @@ async function toWav(blob) {
     out.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true);
   }
   return new Blob([out.buffer], { type: 'audio/wav' });
-}
-
-function b64(blob) {
-  return new Promise((res, rej) => {
-    const r = new FileReader();
-    r.onload = () => res(String(r.result).split(',')[1]);
-    r.onerror = rej;
-    r.readAsDataURL(blob);
-  });
 }

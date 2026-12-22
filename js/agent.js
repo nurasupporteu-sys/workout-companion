@@ -3,7 +3,8 @@
 // создавать шаблоны тренировок из программы, менять цели.
 import { state, save, saveNow } from './store.js';
 import { isEn } from './i18n.js';
-import { MEALS, addEntryOn, calc, foodById, searchFoods, saveFood, dayTotals } from './nutrition.js';
+import { MEALS, addEntryOn, foodById, searchFoods, saveFood, dayTotals } from './nutrition.js';
+import { setWeight } from './more.js';
 import { allExercises, exById } from './strength.js';
 import { MUSCLE_GROUPS } from './exercises.js';
 import { uid, todayKey, num, r0, r1, fmt1, parseDuration, parsePace, fmtDuration, fmtPace } from './util.js';
@@ -204,8 +205,12 @@ const HANDLERS = {
       const parts = [];
       if (ch.meal && MEAL_KEYS.includes(ch.meal) && ch.meal !== e.meal) { parts.push(`→ ${mealName(ch.meal)}`); e.meal = ch.meal; }
       if (ch.grams && num(ch.grams) > 0 && num(ch.grams) !== e.g) {
-        const k = num(ch.grams) / e.g;
-        e.kcal *= k; e.p *= k; e.f *= k; e.c *= k; e.g = num(ch.grams);
+        const g = num(ch.grams);
+        if (e.g > 0) {
+          const k = g / e.g;
+          e.kcal *= k; e.p *= k; e.f *= k; e.c *= k;
+        }
+        e.g = g;
         parts.push(`${r0(e.g)} г`);
       }
       if (ch.new_date && /^\d{4}-\d{2}-\d{2}$/.test(ch.new_date) && ch.new_date !== d) {
@@ -237,10 +242,7 @@ const HANDLERS = {
   log_weight({ kg, date }) {
     const d = validDate(date), w = num(kg);
     if (w < 30 || w > 300) return { result: { error: 'неправдоподобный вес' } };
-    state.weights = state.weights.filter((x) => x.date !== d).concat({ date: d, kg: r1(w) });
-    const latest = [...state.weights].sort((a, b) => a.date.localeCompare(b.date)).pop();
-    state.profile.weight = latest.kg;
-    save();
+    setWeight(w, d);
     return { result: { ok: true }, actions: [`Вес ${d}: ${r1(w)} кг`] };
   },
 
@@ -250,7 +252,7 @@ const HANDLERS = {
     const fv = ['easy', 'ok', 'hard'].includes(feel) ? feel : undefined;
     let run;
     if (t0 !== 'cross') {
-      const n = Math.round(num(reps)), seg = num(segment_m) || (t0 === 'sprint' ? 500 : 1000);
+      const n = Math.round(num(reps)), seg = num(segment_m) || (type === 'semi' ? 1000 : 500);
       const done = reps_done != null ? Math.min(n, Math.round(num(reps_done))) : n;
       const p = speed > 0 ? 3600 / speed : parsePace(pace);
       if (!(n > 0 && p > 0)) return { result: { error: 'для интервалов нужны скорость (или темп) и число отрезков' } };
@@ -290,7 +292,7 @@ const HANDLERS = {
 
   create_workout_template({ name, exercises }) {
     const created = [];
-    const list = (exercises || []).map((it) => {
+    const list = (exercises || []).filter((it) => String(it.exercise || '').trim()).map((it) => {
       let ex = allExercises().find((e) => norm(e.name) === norm(it.exercise)) ||
         allExercises().find((e) => norm(e.name).includes(norm(it.exercise)) || norm(it.exercise).includes(norm(e.name)));
       if (!ex) {
@@ -356,7 +358,8 @@ export function canUndo(tag) {
   try { return JSON.parse(localStorage.getItem(UNDO_KEY) || 'null')?.tag === tag; } catch { return false; }
 }
 export function undo(tag) {
-  const data = JSON.parse(localStorage.getItem(UNDO_KEY) || 'null');
+  let data;
+  try { data = JSON.parse(localStorage.getItem(UNDO_KEY) || 'null'); } catch { return false; }
   if (!data || data.tag !== tag) return false;
   if (data.after && data.after !== current()) return false;
   for (const k of SLICES) state[k] = data.snap[k];

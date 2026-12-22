@@ -1,6 +1,4 @@
 import { isEn } from './i18n.js';
-export const $ = (sel, root = document) => root.querySelector(sel);
-export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 export function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -36,6 +34,29 @@ export function prettyDate(k) {
 export function shortDate(k) {
   const d = parseKey(k);
   return `${d.getDate()}.${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+export function mondayOf(v) {
+  const d = typeof v === 'string' ? parseKey(v) : new Date(v);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return todayKey(d);
+}
+export function weekLabel(mon) {
+  const cur = mondayOf(todayKey());
+  if (mon === cur) return 'Эта неделя';
+  if (mon === shiftKey(cur, -7)) return 'Прошлая неделя';
+  const a = parseKey(mon), b = parseKey(shiftKey(mon, 6));
+  return a.getMonth() === b.getMonth()
+    ? `${a.getDate()}–${b.getDate()} ${MONTHS[b.getMonth()]}`
+    : `${a.getDate()} ${MONTHS[a.getMonth()]} – ${b.getDate()} ${MONTHS[b.getMonth()]}`;
+}
+export function plural(n, one, few, many) {
+  const m10 = n % 10, m100 = n % 100;
+  return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
+}
+export function hoursMin(sec) {
+  const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+  return h ? `${h} ч ${m} мин` : `${m} мин`;
 }
 
 // Число из строки: принимает и запятую, и точку
@@ -190,19 +211,34 @@ export function confirmSheet(text, okText = 'Удалить') {
   });
 }
 
+// Масштабирует картинку или кадр видео на canvas и возвращает JPEG data URL
+export function drawScaled(src, w, h, maxSide, quality = 0.85) {
+  const k = Math.min(1, maxSide / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k);
+  c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', quality);
+}
+
+export function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1]);
+    r.onerror = () => reject(new Error('Не удалось прочитать файл'));
+    r.readAsDataURL(blob);
+  });
+}
+
 // Сжимает фото перед отправкой в Gemini: длинная сторона до maxSide, JPEG
 export function fileToJpegBase64(file, maxSide = 1400) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
-      const k = Math.min(1, maxSide / Math.max(img.width, img.height));
-      const c = document.createElement('canvas');
-      c.width = Math.round(img.width * k);
-      c.height = Math.round(img.height * k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const dataUrl = drawScaled(img, img.width, img.height, maxSide, 0.85);
       URL.revokeObjectURL(url);
-      resolve(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
+      resolve(dataUrl.split(',')[1]);
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Не удалось прочитать фото')); };
     img.src = url;
@@ -216,6 +252,7 @@ export function pickPhoto() {
     input.type = 'file';
     input.accept = 'image/*';
     input.addEventListener('change', () => resolve(input.files[0] || null));
+    input.addEventListener('cancel', () => resolve(null));
     input.click();
   });
 }
@@ -244,7 +281,7 @@ export function segPill(root) {
 // ---------- Свайп влево по строке: короткий — показать «Удалить», длинный — сразу удалить ----------
 // Разметка: <div class="swipe-row"><button class="swipe-del" data-sdel>…</button><… class="sw-item">…</…></div>
 const SW_OPEN = 84;
-export function closeSwipes(except) {
+function closeSwipes(except) {
   document.querySelectorAll('.swipe-row.sw-open').forEach((r) => { if (r !== except) setSwipe(r, 0, true); });
 }
 function setSwipe(row, x, anim) {
@@ -263,6 +300,7 @@ export function swipeBusy(item) {
   return false;
 }
 function swipeOut(row, onDelete) {
+  if (row.classList.contains('sw-gone')) return;
   const e = row.querySelector('.sw-item');
   vibrate(18);
   row.classList.add('sw-anim', 'sw-gone');
