@@ -59,7 +59,22 @@ async function call(path, body, retries = 3) {
   }
 }
 
-// Потоковый запрос (SSE): текст приходит по частям и сразу отображается в чате
+// Пока приложение свёрнуто или телефон заблокирован, повторять запрос бесполезно — ждём возвращения
+function awake() {
+  if (!document.hidden) return Promise.resolve();
+  return new Promise((resolve) => {
+    const check = () => {
+      if (document.hidden) return;
+      document.removeEventListener('visibilitychange', check);
+      resolve();
+    };
+    document.addEventListener('visibilitychange', check);
+  });
+}
+
+// Потоковый запрос (SSE): текст приходит по частям и сразу отображается в чате.
+// Оборвался посреди ответа — спрашиваем заново: функции приложения выполняются только после
+// полного ответа, поэтому повтор ничего не запишет дважды.
 async function callStream(path, body, onText, retries = 3) {
   const key = state.settings.geminiKey;
   if (!key) throw new Error('Добавьте ключ Gemini API в разделе «Ещё» → «Настройки»');
@@ -134,12 +149,14 @@ async function callStream(path, body, onText, retries = 3) {
       if (buf.trim().startsWith('data:')) {
         try { feed(JSON.parse(buf.trim().slice(5).trim())); } catch {}
       }
+      // Последняя часть всегда приходит с finishReason: без неё ответ обрезан на полуслове
+      if (parts.length && !reason && attempt < 1) throw new Error('stream cut');
       clearTimeout(timer);
       return { content: parts.length ? { role: 'model', parts } : null, reason, blocked };
     } catch (e) {
       clearTimeout(timer);
-      if (!visible && !parts.length && attempt < retries) { await sleep(WAIT[attempt] || WAIT[WAIT.length - 1]); continue; }
-      throw Object.assign(new Error(e && e.name === 'AbortError' ? 'Gemini долго не отвечает, попробуйте ещё раз' : 'Нет связи с Gemini — проверьте интернет'), { transient: !visible });
+      if (attempt < retries) { await sleep(WAIT[attempt] || WAIT[WAIT.length - 1]); await awake(); continue; }
+      throw Object.assign(new Error(e && e.name === 'AbortError' ? 'Gemini долго не отвечает, попробуйте ещё раз' : 'Нет связи с Gemini — проверьте интернет'), { transient: true });
     }
   }
 }

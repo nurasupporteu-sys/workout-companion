@@ -346,22 +346,32 @@ export function snapshot(tag) {
   try { localStorage.setItem(UNDO_KEY, JSON.stringify({ tag, snap })); } catch {}
 }
 const current = () => JSON.stringify(SLICES.map((k) => state[k]));
-// Запоминаем состояние сразу после действий Тренера: если потом данные менялись вручную,
-// отмена откажется, чтобы не стереть ваши изменения
-export function markAfter(tag) {
+const changedByHand = (data) => !!data.mixed || (!!data.after && data.after !== current());
+function updateUndo(tag, fn) {
   try {
     const data = JSON.parse(localStorage.getItem(UNDO_KEY) || 'null');
-    if (data && data.tag === tag) { data.after = current(); localStorage.setItem(UNDO_KEY, JSON.stringify(data)); }
-  } catch {}
+    if (data && data.tag === tag) { fn(data); localStorage.setItem(UNDO_KEY, JSON.stringify(data)); }
+  } catch {
+    // не хватило места: без отметки отмена стёрла бы и ваши записи — лучше остаться без неё
+    localStorage.removeItem(UNDO_KEY);
+  }
 }
+// Запоминаем состояние сразу после каждой порции действий Тренера: если потом данные менялись
+// вручную, отмена откажется, чтобы не стереть ваши изменения
+export const markAfter = (tag) => updateUndo(tag, (data) => { data.after = current(); });
+// Перед следующей порцией: пока Тренер думал, вы могли что-то записать сами
+export const checkManual = (tag) => updateUndo(tag, (data) => { if (changedByHand(data)) data.mixed = true; });
 export function canUndo(tag) {
-  try { return JSON.parse(localStorage.getItem(UNDO_KEY) || 'null')?.tag === tag; } catch { return false; }
+  try {
+    const data = JSON.parse(localStorage.getItem(UNDO_KEY) || 'null');
+    return !!data && data.tag === tag && !data.mixed;
+  } catch { return false; }
 }
 export function undo(tag) {
   let data;
   try { data = JSON.parse(localStorage.getItem(UNDO_KEY) || 'null'); } catch { return false; }
   if (!data || data.tag !== tag) return false;
-  if (data.after && data.after !== current()) return false;
+  if (changedByHand(data)) return false;
   for (const k of SLICES) state[k] = data.snap[k];
   localStorage.removeItem(UNDO_KEY);
   saveNow();

@@ -74,21 +74,30 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') saveNow();
 });
 
-export function exportData() {
+// thumbs — превью вложений из IndexedDB ({ 'ts:i': dataURL }); берём только те, что ещё есть в чатах
+export function exportData(thumbs = {}) {
   const copy = JSON.parse(JSON.stringify(state));
   copy.settings.geminiKey = ''; // ключ в резервную копию не кладём
+  const used = {};
+  for (const c of state.chats) for (const m of c.msgs) (m.media || []).forEach((_, i) => { const k = `${m.ts}:${i}`; if (thumbs[k]) used[k] = thumbs[k]; });
+  if (Object.keys(used).length) copy.thumbs = used;
   return JSON.stringify(copy, null, 1);
 }
 
+// Возвращает превью из копии — их нужно положить в IndexedDB (MediaStore.putThumbs)
 export function importData(text) {
   const data = JSON.parse(text);
   if (!data || data.v !== 1) throw new Error('Это не резервная копия Workout Companion');
+  const thumbs = Object.fromEntries(Object.entries(data.thumbs || {})
+    .filter(([k, v]) => /^\d+:\d+$/.test(k) && /^data:image\/[a-z+]+;base64,[A-Za-z0-9+/=]+$/.test(v)));
+  delete data.thumbs;
   const key = state.settings.geminiKey;
   const fresh = merge(DEFAULTS(), data);
   for (const k of Object.keys(state)) delete state[k];
   Object.assign(state, fresh);
   if (!state.settings.geminiKey) state.settings.geminiKey = key;
   saveNow();
+  return thumbs;
 }
 
 // Просим браузер не удалять данные при нехватке места

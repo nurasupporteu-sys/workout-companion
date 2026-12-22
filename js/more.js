@@ -366,6 +366,10 @@ function backup() {
   };
   drawStorage();
 
+  // Превью читаем заранее: iOS открывает «Поделиться» только сразу после нажатия
+  let thumbs = null;
+  const thumbsReady = MediaStore.thumbs().catch(() => ({})).then((t) => (thumbs = t));
+
   const markExported = () => {
     state.settings.lastBackup = Date.now();
     save(); render();
@@ -375,7 +379,8 @@ function backup() {
 
   s.el.querySelector('[data-export]').addEventListener('click', async () => {
     const name = `workout-companion-${todayKey()}.json`;
-    const file = new File([exportData()], name, { type: 'application/json' });
+    if (!thumbs) await thumbsReady;
+    const file = new File([exportData(thumbs)], name, { type: 'application/json' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file], title: name }); markExported(); return; } catch (e) { if (e.name === 'AbortError') return; }
     }
@@ -391,7 +396,10 @@ function backup() {
       const f = input.files[0];
       if (!f) return;
       if (!(await confirmSheet('Заменить все текущие данные данными из файла?', 'Заменить'))) return;
-      try { importData(await f.text()); toast('Данные восстановлены'); setTimeout(() => location.reload(), 600); }
+      try {
+        await MediaStore.putThumbs(importData(await f.text())).catch(() => {});   // без превью чат всё равно откроется
+        toast('Данные восстановлены'); setTimeout(() => location.reload(), 600);
+      }
       catch (e) { toast(e.message, 4000); }
     });
     input.click();

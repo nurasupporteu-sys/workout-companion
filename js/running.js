@@ -74,6 +74,11 @@ export function render(el) {
 }
 
 // ---------- Форма записи ----------
+// Поля кросса из самой записи: скорость и дистанция есть всегда, даже если вводили другое
+const ownSpeed = (r) => (speedOf(r) ? r1(speedOf(r)) : '');
+const ownCross = (r) => ({
+  place: placeOf(r), speed: ownSpeed(r), time: r.timeSec ? fmtDuration(r.timeSec) : '', dist: r.distKm || '', incline: r.incline || '',
+});
 function defaults(t, orig = null) {
   if (orig && tOf(orig) === t) {
     const d = TYPES[t];
@@ -85,9 +90,7 @@ function defaults(t, orig = null) {
       };
     }
     return {
-      place: placeOf(orig), speed: orig.speed || '', time: orig.timeSec ? fmtDuration(orig.timeSec) : '',
-      dist: orig.distKm || '', incline: orig.incline || '',
-      date: orig.date, note: orig.note || '', feel: orig.feel || null,
+      ...ownCross(orig), date: orig.date, note: orig.note || '', feel: orig.feel || null,
     };
   }
   const last = lastOf(t);
@@ -96,12 +99,14 @@ function defaults(t, orig = null) {
     return {
       speed: last ? last.speed : '', reps: last ? last.reps : d.reps, done: last ? last.reps : d.reps, segM: last ? last.segM : d.segM,
       rest: last ? last.restSec : d.rest, incline: last && last.incline ? last.incline : '',
+      ...(orig ? { speed: ownSpeed(orig), incline: orig.incline || '' } : {}),
       date: orig ? orig.date : todayKey(), note: orig ? orig.note || '' : '', feel: orig ? orig.feel || null : null,
     };
   }
   return {
-    place: last ? placeOf(last) : 'tm', speed: last && last.speed ? last.speed : '', time: last ? Math.round(last.timeSec / 60) : 20, dist: '',
-    incline: last && last.incline ? last.incline : '',
+    place: last ? placeOf(last) : 'tm', speed: last && last.speed ? last.speed : '', time: last ? Math.round(last.timeSec / 60) : 20,
+    timeOut: '', dist: '', incline: last && last.incline ? last.incline : '',   // на улице время каждый раз своё — не подставляем
+    ...(orig ? { ...ownCross(orig), timeOut: undefined } : {}),
     date: orig ? orig.date : todayKey(), note: orig ? orig.note || '' : '', feel: orig ? orig.feel || null : null,
   };
 }
@@ -152,7 +157,7 @@ function formHtml(orig = null) {
 }
 const fmtRest = (sec) => (sec % 60 ? fmt1(sec / 60) : String(sec / 60));
 
-function crossBody(place, d = defaults('cross')) {
+function crossBody(place, d) {
   if (place === 'tm') {
     return `<div class="grid2">
         <label class="field big"><span>Скорость, км/ч</span><input data-v="speed" inputmode="decimal" value="${esc(dec(d.speed))}" placeholder="11"></label>
@@ -162,7 +167,7 @@ function crossBody(place, d = defaults('cross')) {
       <div class="calc-out run-out" data-out>—</div>`;
   }
   return `<div class="grid2">
-      <label class="field big"><span>Время (мин или мм:сс)</span><input data-v="time" data-colon inputmode="decimal" value="${esc(String(d.time || ''))}" placeholder="20 или 20:30"></label>
+      <label class="field big"><span>Время (мин или мм:сс)</span><input data-v="time" data-colon inputmode="decimal" value="${esc(String(d.timeOut ?? (d.time || '')))}" placeholder="20 или 20:30"></label>
       <label class="field big"><span>Дистанция, км</span><input data-v="dist" inputmode="decimal" value="${esc(dec(d.dist ?? ''))}" placeholder="${dec(3.5)}"></label>
     </div>
     <div class="calc-out run-out" data-out>—</div>`;
@@ -180,6 +185,7 @@ function openForm(orig = null) {
 function bindForm(form, done, orig = null) {
   const v = (k) => { const i = form.querySelector(`[data-v="${k}"]`); return i ? i.value : ''; };
   let feel = orig ? orig.feel || null : null;
+  let typed = {};             // что ввели руками — переживает переключение «Дорожка / Улица»
 
   // Что получится: темп, время отрезка, дистанция
   const compute = () => {
@@ -218,6 +224,7 @@ function bindForm(form, done, orig = null) {
       const nv = i.value.replace(/[\s,.;/\-]/g, ':').replace(/[^\d:]/g, '').replace(/:{2,}/g, ':').replace(/^:/, '');
       if (nv !== i.value) { i.value = nv; try { i.setSelectionRange(pos, pos); } catch {} upd(); }
     }));
+    scope.querySelectorAll('[data-v]').forEach((i) => i.addEventListener('input', () => { typed[i.dataset.v] = i.value; }));
   };
 
   const bindBody = () => {
@@ -254,7 +261,9 @@ function bindForm(form, done, orig = null) {
       if (!b || b.classList.contains('on')) return;
       pl.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
       const pb = bodyEl.querySelector('[data-placebody]');
-      pb.innerHTML = crossBody(b.dataset.p);
+      const d = { ...defaults('cross', orig), ...typed };
+      if ('time' in typed) d.timeOut = typed.time;
+      pb.innerHTML = crossBody(b.dataset.p, d);
       bindInputs(pb);
       upd();
     });
@@ -292,6 +301,7 @@ function bindForm(form, done, orig = null) {
     const b = ev.target.closest('[data-t]');
     if (!b || b.dataset.t === type) return;
     type = b.dataset.t;
+    typed = {};
     form.querySelectorAll('[data-type] button').forEach((x) => x.classList.toggle('on', x === b));
     // перерисовываем только тело формы, переключатель с «таблеткой» остаётся
     const tmp = document.createElement('div');

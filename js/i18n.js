@@ -156,6 +156,7 @@ const D = {
   'Скопировать': 'Copy', 'Повторить': 'Retry', 'Скопировано': 'Copied', 'Сначала отмените изменения этого ответа': 'Undo this reply’s changes first',
   'Очистить историю чата? Прикреплённые файлы тоже удалятся.': 'Clear chat history? Attached files will be deleted too.',
   'Не удалось открыть хранилище:': 'Could not open storage:', 'Файл пропал из памяти приложения — пришлите его заново': 'The file is gone from app storage — send it again',
+  'Оригинал удалён при очистке памяти — осталось только превью': 'The original was removed when you cleared storage — only the preview is left',
   'Это вложение отправлено до обновления — сам файл тогда не сохранялся': 'This attachment was sent before an update — the file itself was not saved then',
   'целиком': 'whole', 'Вложение': 'Attachment', 'Сделал, что успел. Проверьте результат.': 'Did what I could. Please check the result.',
   'Подождите, файл ещё обрабатывается': 'Wait, the file is still processing', 'Вложения слишком большие для одного сообщения — отправьте по одному': 'Attachments are too big for one message — send them one at a time',

@@ -16,6 +16,8 @@ import * as Voice from './voice.js';
 let root = null;
 let busy = null;             // id чата, в котором тренер сейчас печатает
 let streamText = '';         // текст, который прямо сейчас допечатывается в активном ответе
+let retrying = null;         // ответ, который сейчас переписывается заново («Повторить»)
+let keepAt = null;           // прокрутка, которую нужно сохранить при перерисовке (null — в конец чата)
 let pending = [];            // вложения к следующему сообщению: { kind, label, thumb, parts } или { loading: true }
 const mediaParts = new Map(); // ts сообщения -> части с файлами (только в памяти, до перезапуска)
 const thumbCache = new Map(); // 'ts:i' -> data URL миниатюры из IndexedDB
@@ -209,12 +211,18 @@ function unlockKeyboard() {
 }
 // Прокрутка чата к концу — и в обычном режиме, и в окне при открытой клавиатуре
 function scrollChatEnd() {
+  if (root.hidden) return;         // открыта другая вкладка — её прокрутку не трогаем
   if (document.body.classList.contains('kb-open')) root.scrollTop = root.scrollHeight;
   else window.scrollTo(0, document.body.scrollHeight);
 }
 function nearBottom() {
   if (document.body.classList.contains('kb-open')) return root.scrollHeight - root.scrollTop - root.clientHeight < 140;
   return document.documentElement.scrollHeight - window.scrollY - window.innerHeight < 140;
+}
+// Перерисовка на том же месте: если вы читаете середину переписки, в конец не перебрасываем
+function rerender() {
+  if (!root.hidden && !nearBottom()) keepAt = document.body.classList.contains('kb-open') ? root.scrollTop : window.scrollY;
+  render();
 }
 
 // После первого ответа тренер сам придумывает короткое название чата (в фоне, не мешая переписке)
@@ -563,8 +571,8 @@ function wireComposer() {
 export function render(el, switched) {
   if (el && el.nodeType === 1) root = el; else if (el === true) switched = true;
   const chat = cur();
-  const msgs = chat.msgs;
   const typing = busy === chat.id;
+  const msgs = typing && retrying ? chat.msgs.filter((m) => m !== retrying) : chat.msgs;
   const others = state.chats.length - 1;
   const html = `
     <header class="top coach-top island-hdr">
@@ -622,9 +630,15 @@ export function render(el, switched) {
     if (!m || !(await confirmSheet('Отменить все изменения из этого ответа?', 'Отменить изменения'))) return;
     if (Agent.undo(m.ts)) { m.undone = true; save(); toast('Изменения отменены'); }
     else toast('Отменить нельзя: после этого данные менялись вручную', 3500);
-    render();
+    rerender();
   }));
-  requestAnimationFrame(scrollChatEnd);
+  const at = keepAt;
+  keepAt = null;
+  const place = at === null ? scrollChatEnd : () => {
+    if (document.body.classList.contains('kb-open')) root.scrollTop = at; else window.scrollTo(0, at);
+  };
+  if (at !== null) place();
+  requestAnimationFrame(place);
 }
 
 function mediaHtml(m) {
@@ -633,7 +647,7 @@ function mediaHtml(m) {
     const key = `${m.ts}:${i}`;
     const src = a.thumb || thumbCache.get(key) || '';
     const inner = src ? `<img src="${src}" alt="">`
-      : a.hasThumb ? `<img data-thumb="${key}" alt="">`
+      : a.hasThumb ? `<img data-thumb="${key}" data-label="${esc(a.label)}" alt="">`
       : `${icon('doc')}<small>${esc(a.label)}</small>`;
     return `<button class="thumb ${a.kind}${src || a.hasThumb ? '' : ' file'}" data-view="${key}" aria-label="Открыть ${esc(a.label)}">${inner}</button>`;
   }).join('')}</div>`;
@@ -643,11 +657,18 @@ function loadThumbs() {
   if (!root) return;
   root.querySelectorAll('img[data-thumb]').forEach((img) => {
     const key = img.dataset.thumb;
+    // превью нет (например, копия восстановлена на новом телефоне) — показываем значок файла
+    const noThumb = () => {
+      const b = img.closest('.thumb');
+      if (!b) return;
+      b.classList.add('file');
+      b.innerHTML = `${icon('doc')}<small>${esc(img.dataset.label)}</small>`;
+    };
     MediaStore.get('t:' + key).then((src) => {
-      if (!src) return;
+      if (!src) return noThumb();
       thumbCache.set(key, src);
       if (img.isConnected) img.src = src;
-    }).catch(() => {});
+    }).catch(noThumb);
   });
 }
 
@@ -680,6 +701,7 @@ async function view(key) {
     const [ts, i] = key.split(':');
     const item = state.chats.flatMap((c) => c.msgs).find((m) => String(m.ts) === ts)?.media?.[+i];
     return toast(err ? 'Не удалось открыть хранилище: ' + err
+      : item && item.saved === false ? 'Оригинал удалён при очистке памяти — осталось только превью'
       : item && item.saved ? 'Файл пропал из памяти приложения — пришлите его заново'
       : 'Это вложение отправлено до обновления — сам файл тогда не сохранялся', 4000);
   }
@@ -777,17 +799,23 @@ async function ask(history, contextText, onDelta) {
       }
       onDelta && onDelta('');
       const responses = [];
+      const changes = calls.some((p) => Agent.isMutating(p.functionCall.name));
+      if (changes) { snapped ? Agent.checkManual(tag) : Agent.snapshot(tag); snapped = true; }
       for (const { functionCall: fc } of calls) {
-        if (Agent.isMutating(fc.name) && !snapped) { Agent.snapshot(tag); snapped = true; }
         const out = Agent.runTool(fc.name, fc.args);
         if (out.actions) actions.push(...out.actions);
         responses.push({ functionResponse: { name: fc.name, ...(fc.id ? { id: fc.id } : {}), response: out.result } });
       }
+      if (changes) Agent.markAfter(tag);
       contents.push({ role: 'user', parts: responses });
     }
     return { text: 'Сделал, что успел. Проверьте результат.', actions, tag };
   } catch (e) {
-    if (snapped) Agent.undo(tag);
+    // Откатываем начатое, чтобы повтор вопроса не записал всё дважды. Но если за это время вы сами
+    // что-то записали, откат стёр бы и ваше — тогда оставляем как есть и показываем, что сделано.
+    if (snapped && !Agent.undo(tag) && actions.length) {
+      return { text: `Не получилось закончить ответ (${e.message}). Но часть уже записана — проверьте список ниже.`, actions, tag, failed: true };
+    }
     throw e;
   }
 }
@@ -799,19 +827,18 @@ async function retryLast(tsStr) {
   const prev = chat.msgs[chat.msgs.length - 1];
   if (!prev || prev.role !== 'model' || String(prev.ts) !== String(tsStr)) return;
   if (prev.actions && prev.actions.length && !prev.undone) return toast('Сначала отмените изменения этого ответа', 3000);
-  chat.msgs.pop();
-  busy = chat.id; streamText = ''; save(); render();
+  // Прежний ответ только прячем и заменяем, когда готов новый: закроете приложение — он останется
+  busy = chat.id; retrying = prev; streamText = ''; render();
   try {
-    const r = await ask(chat.msgs, state.settings.shareContext ? contextText() : '', (txt) => updateStream(chat, txt));
+    const r = await ask(chat.msgs.slice(0, -1), state.settings.shareContext ? contextText() : '', (txt) => updateStream(chat, txt));
+    if (!r.failed) chat.msgs = chat.msgs.filter((m) => m !== prev);
     chat.msgs.push({ role: 'model', text: r.text, ts: r.tag, actions: r.actions.length ? r.actions : undefined });
     chat.ts = Date.now();
-    if (r.actions.length) Agent.markAfter(r.tag);
   } catch (e) {
-    chat.msgs.push(prev);
     toast(e.message, 4000);
   }
-  busy = null; streamText = ''; save();
-  if (root.isConnected) render();
+  busy = null; retrying = null; streamText = ''; save();
+  if (root.isConnected) rerender();
 }
 
 async function send(text) {
@@ -852,7 +879,6 @@ async function send(text) {
     const r = await ask(chat.msgs, state.settings.shareContext ? contextText() : '', (txt) => updateStream(chat, txt));
     chat.msgs.push({ role: 'model', text: r.text, ts: r.tag, actions: r.actions.length ? r.actions : undefined });
     chat.ts = Date.now();
-    if (r.actions.length) Agent.markAfter(r.tag);
   } catch (e) {
     chat.msgs.pop();
     mediaParts.delete(ts);
@@ -865,12 +891,12 @@ async function send(text) {
     busy = null; streamText = ''; save();
     if (cur() === chat) {
       pending = files;                // вложения возвращаем, чтобы можно было отправить ещё раз
-      if (root.isConnected) { render(); root.querySelector('[data-input]').value = text; syncComposer(); }
-    } else if (root.isConnected) render();
+      if (root.isConnected) { rerender(); root.querySelector('[data-input]').value = text; syncComposer(); }
+    } else if (root.isConnected) rerender();
     return;
   }
   busy = null; streamText = ''; save();
   if (!chat.named && !chat.aiTitle) nameChat(chat);
   if (cur() !== chat) toast(`Тренер ответил в чате «${chat.title}»`, 3000);
-  if (root.isConnected) render();
+  if (root.isConnected) rerender();
 }

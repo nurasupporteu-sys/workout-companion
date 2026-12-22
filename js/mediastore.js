@@ -33,6 +33,25 @@ export const put = (key, value) => tx('readwrite', (s) => s.put(value, key));
 export const get = (key) => tx('readonly', (s) => s.get(key));
 export const del = (key) => tx('readwrite', (s) => s.delete(key));
 
+// Все превью чатов: { 'ts:i': dataURL } — для резервной копии
+const THUMBS = () => IDBKeyRange.bound('t:', 't;', false, true);
+export function thumbs() {
+  return db().then((d) => new Promise((resolve, reject) => {
+    const out = {};
+    const t = d.transaction(STORE, 'readonly');
+    const req = t.objectStore(STORE).openCursor(THUMBS());
+    req.onsuccess = () => {
+      const c = req.result;
+      if (!c) return;
+      if (typeof c.value === 'string') out[String(c.key).slice(2)] = c.value;
+      c.continue();
+    };
+    t.oncomplete = () => resolve(out);
+    t.onerror = () => reject(t.error);
+  }));
+}
+export const putThumbs = (map) => tx('readwrite', (s) => { for (const [k, v] of Object.entries(map)) s.put(v, 't:' + k); });
+
 // Подсчёт размера файлов в IndexedDB: { files, fileBytes, thumbBytes }
 export function stats() {
   return db().then((d) => new Promise((resolve, reject) => {
