@@ -923,11 +923,15 @@ body.kb-open .view[data-view="coach"] .island-hdr { top: 2px; }
 .rep-txt small { display: block; margin-top: 1px; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rep-k { flex: none; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .repeat-box.sel .rep-k { color: var(--ok); }
-.rep-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .45s cubic-bezier(.32, .72, 0, 1); }
-.rep-body > div { overflow: hidden; min-height: 0; opacity: 0; transition: opacity .3s; }
+.rep-body { margin: 0 -11px; display: grid; grid-template-rows: 0fr; transition: grid-template-rows .45s cubic-bezier(.32, .72, 0, 1); }
+.rep-body > div { overflow: hidden; min-height: 0; border-radius: 0 0 20px 20px; opacity: 0; transition: opacity .3s; }
 .repeat-box.open .rep-body { grid-template-rows: 1fr; }
 .repeat-box.open .rep-body > div { opacity: 1; }
-.rep-item { display: flex; align-items: center; gap: 11px; width: 100%; padding: 8px 4px 8px 0; border-top: 1px solid var(--line); text-align: left; }
+.rep-item { display: flex; align-items: center; gap: 11px; width: 100%; padding: 8px 15px 8px 11px; text-align: left;
+  position: relative; transition: background-color .35s ease; }
+.rep-item::before { content: ''; position: absolute; top: 0; left: 11px; right: 11px; height: 1px; background: var(--line); }
+.rep-item.sel { background: color-mix(in srgb, var(--ok) 16%, transparent); }
+.repeat-box.sel .rep-item.sel { background: none; }   /* отмечено всё — зелёный уже весь блок */
 .rep-item .rep-txt b { font-size: 14.5px; font-weight: 550; }
 .rep-item .qa-btn { width: 30px; height: 30px; }
 .rep-item .qa-btn .ico { width: 16px; height: 16px; }

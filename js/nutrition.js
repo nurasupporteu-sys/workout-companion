@@ -480,7 +480,7 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
     };
     const drawRep = () => {
       const n = repSel.size, all = n === yest.length;
-      rep.classList.toggle('sel', n > 0);
+      rep.classList.toggle('sel', all);   // весь блок зелёный, только когда отмечено всё
       const ab = rep.querySelector('[data-repall]');
       setOk(ab, all, ab.classList.contains('ok') !== all);
       rep.querySelector('[data-repk]').textContent = n && !all ? `${n} из ${yest.length}` : `${r0(kcalOf(yest))} ккал`;
