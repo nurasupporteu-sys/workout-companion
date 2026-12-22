@@ -44,7 +44,7 @@ async function call(path, body, retries = 3) {
       });
     } catch (e) {
       clearTimeout(timer);
-      if (attempt < retries) { await sleep(WAIT[attempt] || WAIT[WAIT.length - 1]); await awake(); continue; }
+      if (attempt < retries) { await sleep(WAIT[attempt] || WAIT[WAIT.length - 1]); continue; }
       throw Object.assign(new Error(e && e.name === 'AbortError' ? 'Gemini долго не отвечает, попробуйте ещё раз' : 'Нет связи с Gemini — проверьте интернет'), { transient: true });
     }
     clearTimeout(timer);
@@ -53,7 +53,6 @@ async function call(path, body, retries = 3) {
     const err = apiError(res, data);
     if (err.transient && attempt < retries) {
       await sleep(Math.min(err.hint || WAIT[attempt] || WAIT[WAIT.length - 1], 20000));
-      await awake();
       continue;
     }
     throw err;
@@ -79,7 +78,6 @@ function awake() {
 async function callStream(path, body, onText, retries = 3) {
   const key = state.settings.geminiKey;
   if (!key) throw new Error('Добавьте ключ Gemini API в разделе «Ещё» → «Настройки»');
-  let cuts = 0;
   for (let attempt = 0; ; attempt++) {
     let res;
     const ctl = new AbortController();
@@ -94,7 +92,7 @@ async function callStream(path, body, onText, retries = 3) {
       });
     } catch (e) {
       clearTimeout(timer);
-      if (attempt < retries) { await sleep(WAIT[attempt] || WAIT[WAIT.length - 1]); await awake(); continue; }
+      if (attempt < retries) { await sleep(WAIT[attempt] || WAIT[WAIT.length - 1]); continue; }
       throw Object.assign(new Error(e && e.name === 'AbortError' ? 'Gemini долго не отвечает, попробуйте ещё раз' : 'Нет связи с Gemini — проверьте интернет'), { transient: true });
     }
     if (!res.ok) {
@@ -103,7 +101,6 @@ async function callStream(path, body, onText, retries = 3) {
       const err = apiError(res, data);
       if (err.transient && attempt < retries) {
         await sleep(Math.min(err.hint || WAIT[attempt] || WAIT[WAIT.length - 1], 20000));
-        await awake();
         continue;
       }
       throw err;
@@ -153,12 +150,12 @@ async function callStream(path, body, onText, retries = 3) {
         try { feed(JSON.parse(buf.trim().slice(5).trim())); } catch {}
       }
       // Последняя часть всегда приходит с finishReason: без неё ответ обрезан на полуслове
-      if (parts.length && !reason && cuts < 1) { cuts++; throw new Error('stream cut'); }
+      if (parts.length && !reason && attempt < 1) throw new Error('stream cut');
       clearTimeout(timer);
       return { content: parts.length ? { role: 'model', parts } : null, reason, blocked };
     } catch (e) {
       clearTimeout(timer);
-      if (attempt < retries) { onText(''); await sleep(WAIT[attempt] || WAIT[WAIT.length - 1]); await awake(); continue; }
+      if (attempt < retries) { await sleep(WAIT[attempt] || WAIT[WAIT.length - 1]); await awake(); continue; }
       throw Object.assign(new Error(e && e.name === 'AbortError' ? 'Gemini долго не отвечает, попробуйте ещё раз' : 'Нет связи с Gemini — проверьте интернет'), { transient: true });
     }
   }

@@ -232,8 +232,6 @@ function bindForm(form, done, orig = null) {
     feel = activeFeel ? activeFeel.dataset.fv : null;
     segPill(form);
     const bodyEl = form.querySelector('[data-body]');
-    const repsI = bodyEl.querySelector('[data-v="reps"]'), doneI = bodyEl.querySelector('[data-v="done"]');
-    let prevReps = repsI ? num(repsI.value) : 0;
     // Степперы: −/+ и связь «Отрезков» → «Выполнено»
     bodyEl.querySelectorAll('[data-step]').forEach((st) => {
       const inp = st.querySelector('input'), by = num(st.dataset.by);
@@ -241,22 +239,20 @@ function bindForm(form, done, orig = null) {
         const cur = num(inp.value) || (st.dataset.step === 'speed' ? 10 : 0);
         let nv = Math.max(st.dataset.step === 'speed' ? 1 : 0, Math.round((cur + by * +b.dataset.d) * 10) / 10);
         if (st.dataset.step === 'done') nv = Math.min(nv, num(v('reps')) || nv);
-        const before = num(v('reps'));
+        const prevReps = num(v('reps'));
         inp.value = dec(nv);
         if (st.dataset.step === 'reps') {
-          if (doneI && (num(doneI.value) === before || num(doneI.value) > nv)) doneI.value = String(nv);
-          prevReps = nv;
+          const di = bodyEl.querySelector('[data-v="done"]');
+          if (di && (num(di.value) === prevReps || num(di.value) > nv)) di.value = String(nv);
         }
         vibrate(6);
         upd();
       }));
     });
+    const repsI = bodyEl.querySelector('[data-v="reps"]'), doneI = bodyEl.querySelector('[data-v="done"]');
     if (repsI && doneI) {
-      repsI.addEventListener('input', () => {
-        const cur = num(repsI.value);
-        if (num(doneI.value) === prevReps || num(doneI.value) > cur) doneI.value = repsI.value;
-        prevReps = cur;
-      });
+      let prev = num(repsI.value);
+      repsI.addEventListener('input', () => { if (num(doneI.value) === prev || num(doneI.value) > num(repsI.value)) doneI.value = repsI.value; prev = num(repsI.value); });
     }
     bindInputs(bodyEl);
     const pl = bodyEl.querySelector('[data-place]');

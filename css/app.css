@@ -474,9 +474,10 @@ body:not([data-tab="coach"]) .composer { display: none; }
 @keyframes viewInL { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
 
 /* Уведомление */
-#toast { position: fixed; left: 50%; top: calc(var(--safe-t) + 12px); width: max-content; transform: translate(-50%, calc(-100% - var(--safe-t) - 40px)); opacity: 0; visibility: hidden; background: var(--glass-strong); color: var(--text);
-  border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow); touch-action: none; user-select: none; -webkit-user-select: none;
+#toast { position: fixed; left: 50%; top: calc(var(--safe-t) + 12px); transform: translate(-50%, calc(-100% - var(--safe-t) - 40px)); opacity: 0; visibility: hidden; background: var(--glass-strong); color: var(--text);
+  border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow);
   padding: 11px 18px; border-radius: 999px; z-index: 100; font-size: 14px; font-weight: 600; max-width: 90%; text-align: center; transition: transform .35s cubic-bezier(.2, .9, .25, 1.2), opacity .25s, visibility 0s linear .35s; pointer-events: none; }
+#toast { width: max-content; touch-action: none; user-select: none; -webkit-user-select: none; }
 #toast.show { pointer-events: auto; transform: translate(-50%, 0); opacity: 1; visibility: visible; transition: transform .35s cubic-bezier(.2, .9, .25, 1.2), opacity .2s, visibility 0s; }
 
 /* Если браузер не умеет размытие — делаем слои плотнее, чтобы текст читался */
@@ -966,8 +967,6 @@ body.kb-open .view[data-view="coach"] .island-hdr { top: 2px; }
 
 /* Таблицы, код и кнопки действий в чате с тренером */
 .msg code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; background: var(--fill2); padding: 1px 5px; border-radius: 6px; }
-.msg pre { margin: 8px 0; padding: 10px 12px; border-radius: 14px; background: var(--fill); overflow-x: auto; -webkit-overflow-scrolling: touch; }
-.msg pre code { background: none; padding: 0; font-size: 12.5px; line-height: 1.45; white-space: pre; }
 .md-table { margin: 8px -2px; overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 12px; border: 1px solid var(--line); }
 .md-table table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .md-table th, .md-table td { padding: 7px 9px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }

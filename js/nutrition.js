@@ -2,7 +2,7 @@
 import { state, save } from './store.js';
 import { icon } from './icons.js';
 import { BASE_FOODS } from './foods.js';
-import { tr, trName } from './i18n.js';
+import { trName } from './i18n.js';
 import { streakButton, openStreak } from './streak.js';
 import * as G from './gemini.js';
 import {
@@ -164,10 +164,9 @@ function animateFrom(old) {
 
   const tween = [];
   numbers().forEach((b, k) => {
-    // подпись до перерисовки уже переведена, новая — ещё нет: сравниваем переведённые
-    if (k === '|0' && tr(root.querySelector('.ring-text span').textContent) !== tr(old.side)) return;   // «осталось» ↔ «сверх нормы»
+    if (k === '|0' && root.querySelector('.ring-text span').textContent !== old.side) return;   // «осталось» ↔ «сверх нормы»
     const from = old.nums.get(k) || 0, end = firstNum(b);
-    if (from !== end) tween.push({ b, from, end, text: tr(b.textContent) });
+    if (from !== end) tween.push({ b, from, end, text: b.textContent });
   });
   if (!tween.length) return;
   const draw = (p) => tween.forEach((t) => { t.b.textContent = p < 1 ? t.text.replace(/\d+/, Math.round(t.from + (t.end - t.from) * p)) : t.text; });

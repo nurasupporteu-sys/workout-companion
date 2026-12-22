@@ -128,8 +128,7 @@ function toastSwipe(el) {
     el.classList.remove('drag');
     el.style.transform = '';
     if (moved && e.type === 'pointerup' && (dy < -28 || (dy < -8 && speed < -.3))) el.classList.remove('show');
-    else el._t = setTimeout(() => el.classList.remove('show'), el._ms || 2500);
-    if (moved) setTimeout(() => { moved = false; }, 0);
+    else el._t = setTimeout(() => el.classList.remove('show'), 2500);
   };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
@@ -154,7 +153,6 @@ export function toast(text, ms = 2200, { action, onAction } = {}) {
     b.addEventListener('click', () => { clearTimeout(el._t); el.classList.remove('show'); onAction && onAction(); }, { once: true });
     el.appendChild(b);
   }
-  el._ms = ms;
   el.classList.add('show');
   clearTimeout(el._t);
   el._t = setTimeout(() => el.classList.remove('show'), ms);
