@@ -476,7 +476,7 @@ function contextText() {
 }
 
 // Есть текст или вложение — микрофон уезжает в поле и превращается в «Отправить».
-// Пока тренер отвечает в этом чате, та же кнопка — квадрат «Остановить»
+// Пока тренер отвечает (в любом чате), та же кнопка — всегда квадрат «Остановить»: новый вопрос только после остановки или ответа
 function syncComposer() {
   const c = root && root.querySelector(':scope > .composer');
   if (!c) return;
@@ -484,10 +484,9 @@ function syncComposer() {
   const has = !!inp.value.trim() || pending.length > 0;
   // во время записи и расшифровки поле тоже «развёрнуто»: микрофон уехал, внутри — кнопки
   const voice = c.classList.contains('rec') || c.classList.contains('transcribing');
-  const stop = !!busy && busy === cur().id && !voice, sb = c.querySelector('[data-send]');
+  const stop = !!busy, sb = c.querySelector('[data-send]');
   c.classList.toggle('answering', stop);
   c.classList.toggle('has-text', has || voice || stop);
-  sb.disabled = !!busy && !stop;
   sb.setAttribute('aria-label', stop ? 'Остановить' : 'Отправить');
   const grow = () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 140) + 'px'; };
   grow();
@@ -570,12 +569,12 @@ function wireComposer() {
   // Нажатие «Отправить», скрепки и микрофона не убирает клавиатуру
   root.querySelectorAll('[data-send],[data-attach],[data-mic]').forEach((b) => b.addEventListener('pointerdown', (e) => { if (kbFocused()) e.preventDefault(); }));
   root.querySelector('[data-send]').addEventListener('click', () => {
-    if (Voice.active()) return Voice.stop(true);       // во время записи — расшифровать и сразу отправить
-    if (root.querySelector('.composer.transcribing')) return;
-    if (root.querySelector('.composer.answering')) {
+    if (busy) {                                        // тренер отвечает — кнопка только останавливает
       if (stopper && performance.now() - busySince > 400) { navigator.vibrate && navigator.vibrate(10); stopper.abort(); }
       return;
     }
+    if (Voice.active()) return Voice.stop(true);       // во время записи — расшифровать и сразу отправить
+    if (root.querySelector('.composer.transcribing')) return;
     send(input.value);
   });
   root.querySelector('[data-stoprec]').addEventListener('click', () => Voice.stop(false));
@@ -904,6 +903,7 @@ async function restoreMedia(m) {
 async function answer(chat, prev = null) {
   busy = chat.id; busySince = performance.now(); retrying = prev; streamText = '';
   const ctl = stopper = new AbortController();
+  if (Voice.active()) Voice.stop(false);       // «Повторить» во время записи: надиктованное останется в поле
   render();
   const history = prev ? chat.msgs.filter((m) => m !== prev) : chat.msgs;
   let ok = false, fail = null;
@@ -927,6 +927,7 @@ async function answer(chat, prev = null) {
   const here = cur() === chat;
   if (ok && !chat.named && !chat.aiTitle) nameChat(chat);
   if (ok && !here) toast(`Тренер ответил в чате «${chat.title}»`, 3000);
+  if (fail && fail.stopped && !here) toast('Ответ остановлен');
   if (fail && !fail.stopped) toast(here ? fail.message : `Тренер не ответил в чате «${chat.title}»: ${fail.message}`, 4500);
   if (root.isConnected) rerender();
 }
