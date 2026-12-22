@@ -222,22 +222,11 @@ function yesterdayMeal(meal) {
   const prev = of(shiftKey(day, -1)), now = of(day);
   return prev.every((e) => now.some((x) => x.name === e.name && x.g === e.g)) ? [] : prev;
 }
-// Повтор вчерашнего приёма пищи в один тап (с возможностью отменить)
+// Копирует вчерашние записи этого приёма пищи в открытый день
 function repeatYesterday(meal) {
-  const d = day, prev = yesterdayMeal(meal);
-  if (!prev.length) return;
-  const copies = prev.map((e) => ({ ...e, id: uid(), t: Date.now() }));
-  const ids = new Set(copies.map((e) => e.id));
-  (state.diary[d] ||= []).push(...copies);
-  if (state.settings.mealsFolded && state.settings.mealsFolded[meal]) state.settings.mealsFolded[meal] = false;
-  vibrate(15); save(); render();
-  toast(`Добавлено в «${mealName(meal)}»: ${copies.length}`, 5000, {
-    action: 'Отменить',
-    onAction: () => {
-      state.diary[d] = (state.diary[d] || []).filter((x) => !ids.has(x.id));
-      save(); render();
-    },
-  });
+  const copies = yesterdayMeal(meal).map((e) => ({ ...e, id: uid(), t: Date.now() }));
+  (state.diary[day] ||= []).push(...copies);
+  save();
 }
 
 // Свайп влево по еде: удаление с возможностью отменить
@@ -335,6 +324,8 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
   // multi — режим отметок: «+» и выбор граммов только отмечают продукт, добавление — одной кнопкой внизу
   const sel = new Map();        // id → { food, g }
   let committed = false;
+  let repOn = false;            // отмечено «Как вчера»
+  const count = () => sel.size + (repOn ? repeat.items.length : 0);
   const s = sheet(`
     <h2>${esc(title)}</h2>
     <input class="search" data-q type="search" placeholder="Поиск продукта" autocomplete="off">
@@ -344,20 +335,20 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
       <button class="tool" data-tool="custom"><span class="mi" style="--c:#34c759"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5.5l3 3L9 18H6v-3z"/><path d="M13.5 7.5l3 3"/></svg></span>Свой продукт</button>
       <button class="tool" data-tool="text"><span class="mi" style="--c:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5l1.6 4.4L18 10.5l-4.4 1.6L12 16.5l-1.6-4.4L6 10.5l4.4-1.6z"/><path d="M18 15.5v3.5M16.25 17.25h3.5"/></svg></span>Описать</button>
     </div>` : ''}
-    ${repeat && repeat.items.length ? `<button class="repeat-btn" data-repeat>
+    ${repeat && repeat.items.length ? `<button class="repeat-btn" data-repeat aria-pressed="false">
       <span class="mi" style="--c:#30b0c7"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2.2-5.1L5 9"/><path d="M5 4.8V9h4.2"/><path d="M12 8.5V12l2.4 1.6"/></svg></span>
       <span class="rep-txt"><b>Как вчера</b><small data-notr>${esc(repeat.items.map((e) => e.name).join(', '))}</small></span>
       <span class="rep-k">${r0(repeat.items.reduce((a, e) => a + e.kcal, 0))} ккал</span>
-      <span class="rep-plus">${icon('plus')}</span>
+      <span class="qa-btn">${icon('plus', 'qa-plus')}${icon('check', 'qa-check')}</span>
     </button>` : ''}
     <div data-list class="food-list"></div>
     ${multi ? `<div class="qa-bar" data-qabar hidden><button class="btn primary block" data-commit></button></div>` : ''}`, {
     tall: true,
-    onClose: () => { if (multi && sel.size && !committed) toast('Отметки сброшены'); },
+    onClose: () => { if (multi && count() && !committed) toast('Отметки сброшены'); },
   });
   const list = s.el.querySelector('[data-list]');
   const q = s.el.querySelector('[data-q]');
-  compactSheet(s.el, list, q);
+  const expand = compactSheet(s.el, list, q);
   const getFood = (id) => foodById(id) || offCache.get(id);
   const defG = (f, g) => g || f.servingG || 100;
 
@@ -381,11 +372,12 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
   const updBar = () => {
     if (!multi) return;
     const bar = s.el.querySelector('[data-qabar]');
-    const kcal = [...sel.values()].reduce((a, x) => a + calc(x.food, x.g).kcal, 0);
-    const show = sel.size > 0;
+    const kcal = [...sel.values()].reduce((a, x) => a + calc(x.food, x.g).kcal, 0) +
+      (repOn ? repeat.items.reduce((a, e) => a + e.kcal, 0) : 0);
+    const show = count() > 0;
     if (show && bar.hidden) { bar.hidden = false; bar.classList.remove('in'); void bar.offsetWidth; bar.classList.add('in'); }
     if (!show) bar.hidden = true;
-    s.el.querySelector('[data-commit]').innerHTML = `Добавить ${sel.size} · ${r0(kcal)} ккал`;
+    s.el.querySelector('[data-commit]').innerHTML = `Добавить ${count()} · ${r0(kcal)} ккал`;
   };
   // перерисовать все строки этого продукта (он может быть и в «Недавних», и в поиске)
   const redrawRow = (id, pop) => {
@@ -430,8 +422,9 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
     un && un.addEventListener('click', () => { sel.delete(f.id); a.close(); redrawRow(f.id, false); });
   };
   const commit = () => {
-    if (!sel.size) return 0;
-    const n = sel.size;
+    const n = count();
+    if (!n) return 0;
+    if (repOn) { repeat.run(); repOn = false; }
     for (const { food, g } of sel.values()) multi.add(food.src === 'off' && !foodById(food.id) ? saveFood(food) : food, g);
     sel.clear(); committed = true;
     return n;
@@ -466,7 +459,15 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
   });
   q.addEventListener('input', draw);
   const rep = s.el.querySelector('[data-repeat]');
-  rep && rep.addEventListener('click', () => { commit(); s.close(); repeat.run(); });
+  // отмечается как обычный продукт; кнопка «Добавить» — внизу шторки, поэтому раскрываем её
+  rep && rep.addEventListener('click', () => {
+    repOn = !repOn;
+    rep.classList.toggle('sel', repOn); rep.setAttribute('aria-pressed', repOn);
+    const b = rep.querySelector('.qa-btn');
+    b.classList.toggle('ok', repOn);
+    b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+    vibrate(10); updBar(); expand();
+  });
   if (multi) s.el.querySelector('[data-commit]').addEventListener('click', () => {
     const n = commit();
     s.close();
@@ -482,12 +483,20 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
 }
 
 function openAdd(meal) {
+  const d = day, before = new Set((state.diary[d] || []).map((e) => e.id));
   pickFood({
     title: 'Добавить: ' + mealName(meal), meal, onPick: (f, g) => askAmount(meal, f, g),
     repeat: { items: yesterdayMeal(meal), run: () => repeatYesterday(meal) },
     multi: {
       add: (f, g) => addEntry(meal, f, g),
-      done: (n) => { render(); vibrate(); toast(`Добавлено в «${mealName(meal)}»: ${n}`); },
+      done: (n) => {
+        const added = new Set((state.diary[d] || []).filter((e) => !before.has(e.id)).map((e) => e.id));
+        render(); vibrate();
+        toast(`Добавлено в «${mealName(meal)}»: ${n}`, 5000, {
+          action: 'Отменить',
+          onAction: () => { state.diary[d] = (state.diary[d] || []).filter((e) => !added.has(e.id)); save(); render(); },
+        });
+      },
     },
   });
 }
