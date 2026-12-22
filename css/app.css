@@ -477,7 +477,8 @@ body:not([data-tab="coach"]) .composer { display: none; }
 #toast { position: fixed; left: 50%; top: calc(var(--safe-t) + 12px); transform: translate(-50%, calc(-100% - var(--safe-t) - 40px)); opacity: 0; visibility: hidden; background: var(--glass-strong); color: var(--text);
   border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow);
   padding: 11px 18px; border-radius: 999px; z-index: 100; font-size: 14px; font-weight: 600; max-width: 90%; text-align: center; transition: transform .35s cubic-bezier(.2, .9, .25, 1.2), opacity .25s, visibility 0s linear .35s; pointer-events: none; }
-#toast.show { transform: translate(-50%, 0); opacity: 1; visibility: visible; transition: transform .35s cubic-bezier(.2, .9, .25, 1.2), opacity .2s, visibility 0s; }
+#toast { width: max-content; touch-action: none; user-select: none; -webkit-user-select: none; }
+#toast.show { pointer-events: auto; transform: translate(-50%, 0); opacity: 1; visibility: visible; transition: transform .35s cubic-bezier(.2, .9, .25, 1.2), opacity .2s, visibility 0s; }
 
 /* Если браузер не умеет размытие — делаем слои плотнее, чтобы текст читался */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -874,7 +875,8 @@ body.scrolled .island-hdr::before { inset: 0; border-radius: 34px; opacity: 1; }
 .swipe-row.sw-gone { overflow: hidden; border-top-color: transparent; }
 .meal.folded .meal-body .swipe-row .entry { transition-delay: 0s; }
 .swipe-row.sw-drag .sw-item, .swipe-row.sw-drag .swipe-del { transition: none !important; }
-#toast.has-act { pointer-events: auto; display: flex; align-items: center; gap: 14px; padding: 7px 7px 7px 18px; text-align: left; }
+#toast.show.drag { transition: none; }
+#toast.has-act { display: flex; align-items: center; gap: 14px; padding: 7px 7px 7px 18px; text-align: left; }
 .toast-act { flex: none; background: var(--accent); color: #fff; font-weight: 700; font-size: 14px; padding: 7px 14px; border-radius: 999px; }
 .toast-act:active { transform: scale(.94); }
 .run-top .add-btn { margin-left: auto; }

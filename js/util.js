@@ -102,12 +102,47 @@ export function vibrate(ms = 15) {
   try { navigator.vibrate && navigator.vibrate(ms); } catch {}
 }
 
+// Уведомление едет за пальцем: вверх — смахнуть, вниз — слегка тянется и возвращается
+function toastSwipe(el) {
+  let id = null, y0 = 0, dy = 0, t0 = 0, moved = false;
+  el.addEventListener('pointerdown', (e) => {
+    if (id !== null || !el.classList.contains('show')) return;
+    id = e.pointerId; y0 = e.clientY; dy = 0; t0 = e.timeStamp; moved = false;
+    clearTimeout(el._t);   // пока держат палец, само не исчезает
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== id) return;
+    dy = e.clientY - y0;
+    if (!moved) {
+      if (Math.abs(dy) < 6) return;
+      moved = true;
+      el.classList.add('drag');
+      try { el.setPointerCapture(id); } catch {}
+    }
+    el.style.transform = `translate(-50%, ${dy < 0 ? dy : dy * .2}px)`;
+  });
+  const end = (e) => {
+    if (e.pointerId !== id) return;
+    id = null;
+    const speed = dy / Math.max(1, e.timeStamp - t0);   // px/мс
+    el.classList.remove('drag');
+    el.style.transform = '';
+    if (moved && e.type === 'pointerup' && (dy < -28 || (dy < -8 && speed < -.3))) el.classList.remove('show');
+    else el._t = setTimeout(() => el.classList.remove('show'), 2500);
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  // смахнули, начав с кнопки, — это не нажатие на неё
+  el.addEventListener('click', (e) => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+}
+
 export function toast(text, ms = 2200, { action, onAction } = {}) {
   let el = document.getElementById('toast');
   if (!el) {
     el = document.createElement('div');
     el.id = 'toast';
     document.body.appendChild(el);
+    toastSwipe(el);
   }
   el.textContent = text;
   el.classList.toggle('has-act', !!action);
