@@ -275,8 +275,7 @@ function openEntry(id) {
     save(); s.close(); render();
   });
   s.el.querySelector('[data-del]').addEventListener('click', () => {
-    state.diary[day] = list.filter((x) => x.id !== id);
-    save(); s.close(); render();
+    s.close(); deleteEntry(id);
   });
 }
 
@@ -354,6 +353,7 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
         <span class="rep-txt"><b data-notr>${esc(e.name)}</b><small>${r0(e.g)} г · ${r0(e.kcal)} ккал</small></span>
         <span class="qa-btn">${icon('plus', 'qa-plus')}${icon('check', 'qa-check')}</span></button>`).join('')}</div></div>` : ''}
     </div>` : ''}
+    ${multi ? `<div class="mini-bar" data-minibar hidden><button class="btn primary block" data-commit></button></div>` : ''}
     <div data-list class="food-list"></div>
     ${multi ? `<div class="qa-bar" data-qabar hidden><button class="btn primary block" data-commit></button></div>` : ''}`, {
     tall: true,
@@ -361,7 +361,7 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
   });
   const list = s.el.querySelector('[data-list]');
   const q = s.el.querySelector('[data-q]');
-  const expand = compactSheet(s.el, list, q);
+  const mini = compactSheet(s.el, list, q, () => updBar());
   const getFood = (id) => foodById(id) || offCache.get(id);
   const defG = (f, g) => g || f.servingG || 100;
 
@@ -384,13 +384,17 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
 
   const updBar = () => {
     if (!multi) return;
-    const bar = s.el.querySelector('[data-qabar]');
+    // в мини-меню «Добавить» стоит сразу под «Как вчера», в раскрытом — прилипает к низу
+    const small = mini.compact();
+    const bar = s.el.querySelector(small ? '[data-minibar]' : '[data-qabar]');
+    s.el.querySelector(small ? '[data-qabar]' : '[data-minibar]').hidden = true;
     const kcal = [...sel.values()].reduce((a, x) => a + calc(x.food, x.g).kcal, 0) +
       kcalOf(repItems());
     const show = count() > 0;
     if (show && bar.hidden) { bar.hidden = false; bar.classList.remove('in'); void bar.offsetWidth; bar.classList.add('in'); }
     if (!show) bar.hidden = true;
-    s.el.querySelector('[data-commit]').innerHTML = `Добавить ${count()} · ${r0(kcal)} ккал`;
+    bar.querySelector('[data-commit]').innerHTML = `Добавить ${count()} · ${r0(kcal)} ккал`;
+    mini.fit();
   };
   // перерисовать все строки этого продукта (он может быть и в «Недавних», и в поиске)
   const redrawRow = (id, pop) => {
@@ -495,7 +499,7 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
     const markAll = () => {
       const all = repSel.size === yest.length;
       yest.forEach((e) => (all ? repSel.delete(e.id) : repSel.add(e.id)));
-      vibrate(10); drawRep(); expand();   // кнопка «Добавить» — внизу шторки, поэтому раскрываем её
+      vibrate(10); drawRep();
     };
     rep.querySelector('[data-repall]').addEventListener('click', markAll);
     rep.querySelector('[data-repopen]').addEventListener('click', (ev) => {
@@ -503,7 +507,7 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
       const open = rep.classList.toggle('open');
       ev.currentTarget.setAttribute('aria-expanded', open);
       rep.querySelectorAll('[data-repitem]').forEach((it) => (it.tabIndex = open ? 0 : -1));
-      expand();
+      mini.expand();
     });
     rep.querySelectorAll('[data-repitem]').forEach((it) => it.addEventListener('click', () => {
       const id = it.dataset.repitem;
@@ -512,11 +516,11 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
     }));
     drawRep();
   }
-  if (multi) s.el.querySelector('[data-commit]').addEventListener('click', () => {
+  if (multi) s.el.querySelectorAll('[data-commit]').forEach((b) => b.addEventListener('click', () => {
     const n = commit();
     s.close();
     multi.done(n);
-  });
+  }));
   s.el.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => {
     const n = multi ? commit() : 0;
     s.close();
@@ -547,18 +551,22 @@ function openAdd(meal) {
 
 // Шторка сначала невысокая (заголовок, поиск, кнопки). Первое нажатие на поиск или свайп вверх
 // только раскрывают её на весь экран — клавиатура появляется при следующем нажатии на поиск.
-function compactSheet(body, list, q) {
+function compactSheet(body, list, q, onExpand) {
   const sh = body.closest('.sheet');
   let compact = true;
   const pad = parseFloat(getComputedStyle(body).paddingBottom) || 20;
-  const diff = Math.max(0, sh.offsetHeight - Math.round(list.offsetTop + pad + 4));
-  sh.style.setProperty('--cdiff', diff + 'px');
+  // видно всё, что стоит выше списка; вызывается снова, когда там появляется или исчезает кнопка «Добавить»
+  const fit = () => {
+    if (compact) sh.style.setProperty('--cdiff', Math.max(0, sh.offsetHeight - Math.round(list.offsetTop + pad + 4)) + 'px');
+  };
+  fit();
   sh.classList.add('cx', 'compact');
   const expand = () => {
     if (!compact) return;
     compact = false;
     sh.classList.remove('compact');
     sh.style.setProperty('--cdiff', '0px');
+    onExpand && onExpand();
   };
   // нажатие на поиск в компактном виде: не даём полю получить фокус (без клавиатуры), только раскрываем
   const tapSearch = (e) => { if (!compact) return; e.preventDefault(); q.blur(); expand(); };
@@ -568,7 +576,7 @@ function compactSheet(body, list, q) {
   let y0 = null;
   sh.addEventListener('touchstart', (e) => { y0 = compact ? e.touches[0].clientY : null; }, { passive: true });
   sh.addEventListener('touchmove', (e) => { if (y0 != null && e.touches[0].clientY - y0 < -24) { y0 = null; expand(); } }, { passive: true });
-  return expand;
+  return { expand, fit, compact: () => compact };
 }
 
 // Форма своего продукта (на 100 г)

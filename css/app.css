@@ -762,7 +762,7 @@ body.scrolled .island-hdr::before { inset: 0; border-radius: 34px; opacity: 1; }
    низа (clip-path). Раскрытие анимирует только их — без пересчёта раскладки, плавно на 60/120 Гц. */
 /* При раскрытии анимируется только сдвиг: верхний край с содержимым плавно поднимается,
    а обрезка низа снимается сразу (обрезанная часть и так ниже края экрана). */
-.sheet.cx { --cdiff: 0px; transition: transform .6s cubic-bezier(.32, .72, 0, 1); }
+.sheet.cx { --cdiff: 0px; transition: transform .6s cubic-bezier(.32, .72, 0, 1), clip-path .6s cubic-bezier(.32, .72, 0, 1); }
 .sheet.cx.compact { clip-path: inset(0 0 var(--cdiff) 0 round 34px); }
 .sheet-wrap.open .sheet.cx { transform: translateY(var(--cdiff)); }
 .sheet.cx.dragging { transition: none; }
@@ -789,8 +789,9 @@ body.scrolled .island-hdr::before { inset: 0; border-radius: 34px; opacity: 1; }
 /* кнопка «Добавить N» прилипает к низу шторки */
 .qa-bar { position: sticky; bottom: calc(-1 * (var(--safe-b) * .6 + 20px)); margin: 10px -18px calc(-1 * (var(--safe-b) * .6 + 20px)); padding: 12px 18px calc(var(--safe-b) * .6 + 16px);
   background: linear-gradient(180deg, transparent, var(--glass-strong) 30%); z-index: 2; }
-.qa-bar[hidden] { display: none; }
-.qa-bar.in { animation: qaBarIn .45s cubic-bezier(.3, 1.3, .5, 1); }
+.mini-bar { padding: 8px 0 4px; }
+.qa-bar[hidden], .mini-bar[hidden] { display: none; }
+.qa-bar.in, .mini-bar.in { animation: qaBarIn .45s cubic-bezier(.3, 1.3, .5, 1); }
 @keyframes qaBarIn { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
 .qa-bar .btn { box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 40%, transparent); }
 
@@ -917,7 +918,7 @@ body.kb-open .view[data-view="coach"] .island-hdr { top: 2px; }
 .rep-main .mi { flex: none; width: 38px; height: 38px; border-radius: 11px; }
 .rep-main .mi svg { width: 24px; height: 24px; }
 /* отступ у самого списка, а не у строки: иначе вырос бы и компактный вид шторки */
-.repeat-box + .food-list { padding-top: 14px; }
+.repeat-box ~ .food-list { padding-top: 14px; }
 .rep-txt { flex: 1; min-width: 0; }
 .rep-txt b { display: block; font-size: 15px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rep-txt b .ico { width: 13px; height: 13px; margin-left: 4px; vertical-align: -1px; color: var(--muted); transition: transform .35s cubic-bezier(.32, .72, 0, 1); }
