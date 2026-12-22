@@ -873,6 +873,7 @@ body.scrolled .island-hdr::before { inset: 0; border-radius: 34px; opacity: 1; }
 .swipe-row.sw-full .swipe-del .ico { transform: translateX(calc(-1 * (var(--sw) - 84px)/2)) scale(1.12); }
 .swipe-row.sw-anim .sw-item { transition: transform .32s cubic-bezier(.32, .72, 0, 1) !important; transition-delay: 0s !important; }
 .swipe-row.sw-anim .swipe-del { transition: clip-path .32s cubic-bezier(.32, .72, 0, 1); }
+.swipe-row.ghost { pointer-events: none; }
 .swipe-row.sw-gone { overflow: hidden; border-top-color: transparent; }
 .meal.folded .meal-body .swipe-row .entry { transition-delay: 0s; }
 .swipe-row.sw-drag .sw-item, .swipe-row.sw-drag .swipe-del { transition: none !important; }

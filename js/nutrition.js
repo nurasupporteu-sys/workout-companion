@@ -98,9 +98,93 @@ function recentFoods(meal) {
   return out;
 }
 
+// ---------- Плавные изменения дневника ----------
+// Экран перерисовывается целиком, поэтому запоминаем, что было видно, и после перерисовки
+// показываем разницу: новые строки раскрываются, удалённые схлопываются, цифры и кольцо доезжают.
+let shownDay = null;
+const EASE = 'cubic-bezier(.32, .72, 0, 1)';
+const CLOSED = { height: '0px', marginTop: '0px', borderTopWidth: '0px' };
+const NUMS = '.ring-text b, .kcal-line b, .macro-top b, .meal-sum b';
+// у каждой цифры постоянный адрес: приём пищи (или сводка) + номер внутри него
+function numbers() {
+  const out = new Map();
+  [root.querySelector('.summary'), ...root.querySelectorAll('.meal')].forEach((box) =>
+    box && box.querySelectorAll(NUMS).forEach((b, i) => out.set(`${box.dataset.meal || ''}|${i}`, b)));
+  return out;
+}
+const firstNum = (el) => parseInt((/\d+/.exec(el.textContent) || [0])[0], 10);
+function snapshot() {
+  if (!root || shownDay !== day || !root.offsetHeight || !root.querySelector('.summary')) return null;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+  return {
+    rows: [...root.querySelectorAll('.meal')].flatMap((m) => [...m.querySelectorAll('.swipe-row[data-sw]')].map((row) => (
+      { row, meal: m.dataset.meal, id: row.dataset.sw, h: row.offsetHeight, gone: row.classList.contains('sw-gone') }))),
+    nums: new Map([...numbers()].map(([k, b]) => [k, firstNum(b)])),
+    ring: getComputedStyle(root.querySelector('.ring-fg')).strokeDashoffset,
+    side: root.querySelector('.ring-text span').textContent,
+    bars: [...root.querySelectorAll('.macro .bar i')].map((i) => i.offsetWidth),
+  };
+}
+function animateFrom(old) {
+  // если закрывается шторка — ждём, пока она откроет дневник
+  const delay = document.querySelector('.sheet-wrap') ? 200 : 0;
+  const run = (el, frames, duration, wait = 0) => el.animate(frames, { duration, delay: delay + wait, easing: EASE, fill: 'backwards' });
+  const key = (meal, id) => `${meal}|${id}`;
+  const was = new Set(old.rows.map((r) => key(r.meal, r.id)));
+  const now = new Map();
+  root.querySelectorAll('.meal').forEach((m) => m.querySelectorAll('.swipe-row[data-sw]').forEach((row) => now.set(key(m.dataset.meal, row.dataset.sw), row)));
+
+  let n = 0;
+  now.forEach((row, k) => {
+    if (was.has(k)) return;
+    const wait = Math.min(n++, 6) * 50;
+    run(row, [CLOSED, { height: row.offsetHeight + 'px' }], 420, wait);
+    run(row.querySelector('.entry'), [{ opacity: 0, transform: 'translateY(-10px) scale(.94)' }, { opacity: 1, transform: 'none' }], 480, wait + 60);
+  });
+  old.rows.forEach((r, i) => {
+    if (r.gone || now.has(key(r.meal, r.id))) return;   // смахнутая строка уже схлопнулась сама
+    const box = root.querySelector(`.meal[data-meal="${r.meal}"] .meal-body > div`);
+    const next = old.rows.slice(i + 1).find((x) => x.meal === r.meal && now.has(key(x.meal, x.id)));
+    const ghost = r.row.cloneNode(true);
+    ghost.classList.add('ghost');
+    ghost.removeAttribute('data-sw'); ghost.setAttribute('aria-hidden', 'true');
+    ghost.querySelector('.entry').removeAttribute('data-entry');
+    box.insertBefore(ghost, next ? now.get(key(next.meal, next.id)) : null);
+    run(ghost.querySelector('.entry'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-28px) scale(.94)' }], 260).finished
+      .then((a) => { a.effect.target.style.opacity = 0; }, () => {});
+    const a = run(ghost, [{ height: r.h + 'px' }, CLOSED], 380, 70);
+    a.onfinish = a.oncancel = () => ghost.remove();
+  });
+
+  const ring = root.querySelector('.ring-fg'), to = getComputedStyle(ring).strokeDashoffset;
+  if (to !== old.ring) run(ring, [{ strokeDashoffset: old.ring }, { strokeDashoffset: to }], 700);
+  root.querySelectorAll('.macro .bar i').forEach((b, i) => {
+    if (b.offsetWidth !== old.bars[i]) run(b, [{ width: old.bars[i] + 'px' }, { width: b.offsetWidth + 'px' }], 700);
+  });
+
+  const tween = [];
+  numbers().forEach((b, k) => {
+    if (k === '|0' && root.querySelector('.ring-text span').textContent !== old.side) return;   // «осталось» ↔ «сверх нормы»
+    const from = old.nums.get(k) || 0, end = firstNum(b);
+    if (from !== end) tween.push({ b, from, end, text: b.textContent });
+  });
+  if (!tween.length) return;
+  const draw = (p) => tween.forEach((t) => { t.b.textContent = p < 1 ? t.text.replace(/\d+/, Math.round(t.from + (t.end - t.from) * p)) : t.text; });
+  const t0 = performance.now() + delay;
+  const step = (t) => {
+    if (!tween[0].b.isConnected) return;
+    const p = Math.max(0, Math.min(1, (t - t0) / 600));
+    draw(1 - (1 - p) ** 3);
+    if (p < 1) requestAnimationFrame(step);
+  };
+  draw(0);
+  requestAnimationFrame(step);
+}
+
 // ---------- Экран ----------
 export function render(el) {
   root = el || root;
+  const old = snapshot();
   const goal = state.profile;
   const t = dayTotals(day);
   const left = goal.kcal - t.kcal;
@@ -193,6 +277,8 @@ export function render(el) {
     openEntry(b.dataset.entry);
   }));
   root.querySelectorAll('.swipe-row').forEach((row) => bindSwipe(row, () => deleteEntry(row.dataset.sw)));
+  shownDay = day;
+  if (old) animateFrom(old);
 }
 
 function weekChart() {
