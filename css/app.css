@@ -1010,11 +1010,26 @@ body.kb-open .view[data-view="coach"] .island-hdr { top: 2px; }
 .md-table th { background: var(--fill); font-weight: 650; color: var(--muted); font-size: 12px; }
 .md-table tr:last-child td { border-bottom: 0; }
 .msg-foot { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin: 6px -4px -4px; }
-.chat-act { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 7px 13px; border-radius: 999px; background: var(--fill); color: var(--text); font-size: 13.5px; font-weight: 600; }
-.chat-act:active { background: var(--fill2); }
-.chat-act .ico { width: 14px; height: 14px; }
-.no-reply { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
-.no-reply span { flex-basis: 100%; text-align: right; color: var(--muted); font-size: 13px; }
+.msg.no-reply .msg-cut { margin: 2px 0 0; }
+/* Своё сообщение: зажать — меню «Изменить» / «Скопировать» */
+.msg.user { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: transform .3s cubic-bezier(.32, .72, 0, 1); }
+.msg.user.holding { transform: scale(.96); transition-delay: .1s; }
+.msg.user.picked { position: relative; z-index: 1; transform: scale(1.02); }
+.msg-menu-bg { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0); transition: background .2s; }
+.msg-menu-bg.in { background: rgba(0, 0, 0, .28); }
+.msg-menu { position: absolute; min-width: 190px; padding: 5px; border-radius: 20px; background: var(--glass-strong); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); opacity: 0; transform: scale(.7); transition: opacity .16s ease, transform .3s cubic-bezier(.34, 1.25, .64, 1); }
+.msg-menu-bg.in .msg-menu { opacity: 1; transform: none; }
+.msg-menu button { display: flex; align-items: center; gap: 11px; width: 100%; padding: 12px 13px; border-radius: 15px; font-size: 15.5px; font-weight: 550; text-align: left; }
+.msg-menu button:active { background: var(--fill2); }
+.msg-menu .ico { width: 18px; height: 18px; color: var(--accent); }
+.edit-bar { display: flex; align-items: center; gap: 10px; flex: none; width: calc(100% + 45px); margin-right: -45px; padding: 6px 4px 6px 10px; }
+.edit-bar[hidden] { display: none; }
+.edit-bar > .ico { flex: none; width: 17px; height: 17px; color: var(--accent); }
+.edit-bar span { flex: 1; min-width: 0; font-size: 13px; }
+.edit-bar b { display: block; color: var(--accent); font-weight: 650; }
+.edit-bar small { display: block; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.edit-bar .icon-btn { flex: none; }
 .msg-cut { margin-top: 6px; color: var(--muted); font-size: 13px; font-style: italic; }
 .mf-btn { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); opacity: .7; transition: opacity .15s, background .15s, transform .15s; }
 .mf-btn:active { opacity: 1; background: var(--fill2); transform: scale(.9); }

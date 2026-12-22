@@ -364,13 +364,21 @@ export function runTool(name, args) {
 // телефона, а записи, которые вы сделали сами в других местах, отмене не мешают.
 const UNDO_KEY = 'wc-coach-undo';
 const LISTS = { weights: 'date', runs: 'id', templates: 'id' };
-let rec = null;       // { tag, items: { 'раздел|ключ': { b, a, i } }, mixed }
+const MAX_RECS = 6;   // чаты отвечают независимо, поэтому помним несколько последних ответов с действиями
+let recs = [];        // [{ tag, items: { 'раздел|ключ': { b, a, i } }, mixed }], новые — в конце
 let before = null;    // данные перед порцией действий
 
 try {
-  rec = JSON.parse(localStorage.getItem(UNDO_KEY) || 'null');
-  if (rec && !rec.items) { rec = null; localStorage.removeItem(UNDO_KEY); }   // старый формат с полной копией
-} catch { rec = null; }
+  const saved = JSON.parse(localStorage.getItem(UNDO_KEY) || '[]');
+  recs = (Array.isArray(saved) ? saved : [saved]).filter((r) => r && r.items);   // раньше хранилась одна запись
+} catch { recs = []; }
+const recOf = (tag) => recs.find((r) => r.tag === tag);
+function keepRecs() {
+  try {
+    if (recs.length) localStorage.setItem(UNDO_KEY, JSON.stringify(recs));
+    else localStorage.removeItem(UNDO_KEY);
+  } catch { try { localStorage.removeItem(UNDO_KEY); } catch {} }
+}
 
 // Все записи одним списком: ключ → { v: запись текстом, i: место }
 function flat() {
@@ -404,12 +412,14 @@ const conflict = (r) => !!r.mixed || Object.entries(r.items).some(([key, x]) => 
 
 // Перед порцией действий и сразу после неё; порций в одном ответе может быть несколько
 export function snapshot(tag) {
-  if (!rec || rec.tag !== tag) rec = { tag, items: {} };
+  const rec = recOf(tag);
+  if (!rec) recs = [...recs, { tag, items: {} }].slice(-MAX_RECS);
   else if (conflict(rec)) rec.mixed = true;      // пока Тренер думал, вы поправили то же самое
   before = flat();
 }
 export function markAfter(tag) {
-  if (!rec || rec.tag !== tag || !before) return;
+  const rec = recOf(tag);
+  if (!rec || !before) return;
   const after = flat();
   for (const key of new Set([...before.keys(), ...after.keys()])) {
     const b = before.get(key), a = after.get(key);
@@ -418,19 +428,20 @@ export function markAfter(tag) {
     x.a = a ? a.v : null;
   }
   before = null;
-  try { localStorage.setItem(UNDO_KEY, JSON.stringify(rec)); } catch { try { localStorage.removeItem(UNDO_KEY); } catch {} }
+  keepRecs();
 }
 export function canUndo(tag) {
-  return !!rec && rec.tag === tag && !conflict(rec);
+  const rec = recOf(tag);
+  return !!rec && !conflict(rec);
 }
 export function undo(tag) {
   if (!canUndo(tag)) return false;
   // по порядку мест: удалённые записи встают туда же, где были
-  Object.entries(rec.items).sort((x, y) => x[1].i - y[1].i).forEach(([key, x]) => put(key, x.b, x.i));
+  Object.entries(recOf(tag).items).sort((x, y) => x[1].i - y[1].i).forEach(([key, x]) => put(key, x.b, x.i));
   const last = latestWeight();
   if (last) state.profile.weight = last.kg;
-  rec = null;
-  localStorage.removeItem(UNDO_KEY);
+  recs = recs.filter((r) => r.tag !== tag);
+  keepRecs();
   saveNow();
   return true;
 }

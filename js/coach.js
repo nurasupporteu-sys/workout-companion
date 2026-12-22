@@ -14,29 +14,29 @@ import { isEn, tr } from './i18n.js';
 import * as Voice from './voice.js';
 
 let root = null;
-let busy = null;             // id чата, в котором тренер сейчас печатает
-let streamText = '';         // текст, который прямо сейчас допечатывается в активном ответе
-let retrying = null;         // ответ, который сейчас переписывается заново («Повторить»)
+// Каждый чат отвечает сам по себе: id чата → идущий ответ { text, prev, ctl, since }.
+// text — уже напечатанное, prev — ответ, который переписываем («Повторить»), ctl — для «Остановить»
+const runs = new Map();
+let editing = null;          // правка своего сообщения: { ts, saved } — saved вернётся в поле после неё
 let keepAt = null;           // прокрутка, которую нужно сохранить при перерисовке (null — в конец чата)
 let pending = [];            // вложения к следующему сообщению: { kind, label, thumb, parts } или { loading: true }
 const mediaParts = new Map(); // ts сообщения -> части с файлами (только в памяти, до перезапуска)
 const thumbCache = new Map(); // 'ts:i' -> data URL миниатюры из IndexedDB
 let thumbsMigrated = false;
-let busySince = 0;           // когда начался ответ: второе касание сразу после «Отправить» его не останавливает
-let stopper = null;          // AbortController текущего ответа — для «Остановить»
-const drafts = new Map();    // id чата -> { text, pending }: недописанное остаётся в своём чате
+const drafts = new Map();    // id чата -> { text, pending, editing }: недописанное остаётся в своём чате
 
 function keepDraft() {
   const inp = root && root.querySelector('.composer [data-input]');
   const text = inp ? inp.value : '';
   if (!state.chatId) return;
-  if (text.trim() || pending.length) drafts.set(state.chatId, { text, pending });
+  if (text.trim() || pending.length || editing) drafts.set(state.chatId, { text, pending, editing });
   else drafts.delete(state.chatId);
 }
 function showDraft() {
   const d = drafts.get(state.chatId) || { text: '', pending: [] };
   drafts.delete(state.chatId);
   pending = d.pending;
+  editing = d.editing || null;
   const inp = root && root.querySelector('.composer [data-input]');
   if (inp) inp.value = d.text;
   if (proxy) { proxy.value = ''; proxyBase = ''; }
@@ -268,7 +268,7 @@ async function nameChat(chat) {
 // Пустые чаты, из которых ушли, не копятся в списке
 function dropEmpty(keepId) {
   const before = state.chats.length;
-  state.chats = state.chats.filter((c) => c.msgs.length || c.id === keepId || busy === c.id || drafts.has(c.id));
+  state.chats = state.chats.filter((c) => c.msgs.length || c.id === keepId || runs.has(c.id) || drafts.has(c.id));
   return before !== state.chats.length;
 }
 function newChat() {
@@ -329,10 +329,10 @@ function openList() {
     list.innerHTML = cs.map((c) => {
       const last = c.msgs[c.msgs.length - 1];
       const prev = last ? last.text.replace(/[*#_]/g, '').replace(/\s+/g, ' ').slice(0, 90) : '';
-      return `<div class="cl-row${c.id === state.chatId ? ' on' : ''}${busy === c.id ? ' busy' : ''}">
+      return `<div class="cl-row${c.id === state.chatId ? ' on' : ''}${runs.has(c.id) ? ' busy' : ''}">
         <button class="cl-main" data-open="${c.id}">
           <span class="cl-top"><b data-notr>${esc(c.title)}</b><small>${whenStr(c.ts)}</small></span>
-          ${busy === c.id ? '<span class="cl-prev">печатает…</span>' : last ? `<span class="cl-prev">${last.role === 'user' ? 'Вы: ' : ''}<span data-notr>${esc(prev)}</span></span>` : '<span class="cl-prev">Пустой чат</span>'}
+          ${runs.has(c.id) ? '<span class="cl-prev">печатает…</span>' : last ? `<span class="cl-prev">${last.role === 'user' ? 'Вы: ' : ''}<span data-notr>${esc(prev)}</span></span>` : '<span class="cl-prev">Пустой чат</span>'}
         </button>
         <button class="icon-btn sm" data-ren="${c.id}" aria-label="Переименовать чат">${icon('edit')}</button>
         <button class="icon-btn sm" data-del="${c.id}" aria-label="Удалить чат">${icon('trash')}</button>
@@ -346,7 +346,7 @@ function openList() {
     const o = ev.target.closest('[data-open]'), d = ev.target.closest('[data-del]');
     if (o) { s.close(); if (o.dataset.open !== state.chatId) openChat(o.dataset.open); return; }
     if (d) {
-      if (busy === d.dataset.del) return toast('Подождите, тренер ещё отвечает в этом чате');
+      if (runs.has(d.dataset.del)) return toast('Подождите, тренер ещё отвечает в этом чате');
       if (await deleteChat(d.dataset.del)) { draw(); render(true); }
     }
   });
@@ -400,7 +400,7 @@ function chatMenu() {
     c.title = t; c.named = true; save(); s.close(); render();
   });
   s.el.querySelector('[data-del]').addEventListener('click', async () => {
-    if (busy === c.id) return toast('Подождите, тренер ещё отвечает');
+    if (runs.has(c.id)) return toast('Подождите, тренер ещё отвечает');
     s.close();
     if (await deleteChat(c.id)) render(true);
   });
@@ -476,15 +476,15 @@ function contextText() {
 }
 
 // Есть текст или вложение — микрофон уезжает в поле и превращается в «Отправить».
-// Пока тренер отвечает (в любом чате), та же кнопка — всегда квадрат «Остановить»: новый вопрос только после остановки или ответа
+// Пока тренер отвечает в этом чате, та же кнопка — всегда квадрат «Остановить»: новый вопрос только после остановки или ответа
 function syncComposer() {
   const c = root && root.querySelector(':scope > .composer');
   if (!c) return;
   const inp = c.querySelector('[data-input]');
-  const has = !!inp.value.trim() || pending.length > 0;
+  const has = !!inp.value.trim() || pending.length > 0 || !!editing;
   // во время записи и расшифровки поле тоже «развёрнуто»: микрофон уехал, внутри — кнопки
   const voice = c.classList.contains('rec') || c.classList.contains('transcribing');
-  const stop = !!busy, sb = c.querySelector('[data-send]');
+  const stop = runs.has(cur().id), sb = c.querySelector('[data-send]');
   c.classList.toggle('answering', stop);
   c.classList.toggle('has-text', has || voice || stop);
   sb.setAttribute('aria-label', stop ? 'Остановить' : 'Отправить');
@@ -516,12 +516,14 @@ function drawLevel(level) {
   });
 }
 function startVoice() {
-  const c = root.querySelector(':scope > .composer'), inp = c.querySelector('[data-input]');
+  const c = root.querySelector(':scope > .composer'), inp = c.querySelector('[data-input]'), id = cur().id;
   voiceBase = inp.value.trim() ? inp.value.replace(/\s*$/, ' ') : '';
   Voice.start({
     onState: setVoiceState,
     onLevel: drawLevel,
     onText: (t, sendNow) => {
+      // чат успели сменить — надиктованное остаётся черновиком в своём
+      if (cur().id !== id) return void drafts.set(id, { pending: [], ...drafts.get(id), text: voiceBase + t });
       inp.value = voiceBase + t;
       syncComposer();
       if (sendNow) send(inp.value);
@@ -567,10 +569,12 @@ function wireComposer() {
   input.addEventListener('blur', () => setTimeout(() => { if (!kbFocused()) unlockKeyboard(); }, 0));
   input.addEventListener('input', syncComposer);
   // Нажатие «Отправить», скрепки и микрофона не убирает клавиатуру
-  root.querySelectorAll('[data-send],[data-attach],[data-mic]').forEach((b) => b.addEventListener('pointerdown', (e) => { if (kbFocused()) e.preventDefault(); }));
+  root.querySelectorAll('[data-send],[data-attach],[data-mic],[data-editstop]').forEach((b) => b.addEventListener('pointerdown', (e) => { if (kbFocused()) e.preventDefault(); }));
   root.querySelector('[data-send]').addEventListener('click', () => {
-    if (busy) {                                        // тренер отвечает — кнопка только останавливает
-      if (stopper && performance.now() - busySince > 400) { navigator.vibrate && navigator.vibrate(10); stopper.abort(); }
+    const run = runs.get(cur().id);
+    if (run) {                                         // тренер отвечает — кнопка только останавливает
+      // второе касание сразу после «Отправить» не в счёт
+      if (performance.now() - run.since > 400) { navigator.vibrate && navigator.vibrate(10); run.ctl.abort(); }
       return;
     }
     if (Voice.active()) return Voice.stop(true);       // во время записи — расшифровать и сразу отправить
@@ -591,6 +595,8 @@ function wireComposer() {
   setLvh();
   window.addEventListener('resize', setLvh);
   syncComposer();
+  root.querySelector('[data-editstop]').addEventListener('click', stopEdit);
+  bindHold();
   // Нажатие на пустое место в чате (не на кнопку, ссылку или поле) убирает клавиатуру
   if (!root._tapToClose) {
     root._tapToClose = true;
@@ -612,13 +618,13 @@ function wireComposer() {
 export function render(el, switched) {
   if (el && el.nodeType === 1) root = el; else if (el === true) switched = true;
   const chat = cur();
-  const typing = busy === chat.id;
-  const msgs = typing && retrying ? chat.msgs.filter((m) => m !== retrying) : chat.msgs;
+  const run = runs.get(chat.id), typing = !!run;
+  const msgs = typing && run.prev ? chat.msgs.filter((m) => m !== run.prev) : chat.msgs;
   const others = state.chats.length - 1;
   const html = `
     <header class="top coach-top island-hdr">
       <button class="coach-ava${G.hasKey() ? ' live' : ''}" data-chats aria-label="Все чаты"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>${others > 0 ? `<em class="chats-n">${state.chats.length}</em>` : ''}</button>
-      <div class="coach-title" data-chats role="button" tabindex="0">${msgs.length ? `<h1 class="chat-name" data-notr>${esc(chat.title)}</h1>` : '<h1>Тренер</h1>'}<small>${!G.hasKey() ? 'нужен ключ Gemini' : typing ? 'печатает…' : busy ? 'отвечает в другом чате…' : msgs.length ? 'Тренер · Gemini' : 'Gemini · на связи'}</small></div>
+      <div class="coach-title" data-chats role="button" tabindex="0">${msgs.length ? `<h1 class="chat-name" data-notr>${esc(chat.title)}</h1>` : '<h1>Тренер</h1>'}<small>${!G.hasKey() ? 'нужен ключ Gemini' : typing ? 'печатает…' : msgs.length ? 'Тренер · Gemini' : 'Gemini · на связи'}</small></div>
       <button class="icon-btn sm" data-new aria-label="Новый чат">${icon('compose')}</button>
       ${msgs.length ? `<button class="icon-btn sm" data-menu aria-label="Меню чата">${icon('more')}</button>` : ''}
     </header>
@@ -628,14 +634,15 @@ export function render(el, switched) {
         <p class="muted">Спросите про технику, программу или питание. Например:</p>
         ${['Как правильно делать румынскую тягу?', 'Чем добрать 150 г белка за день?', 'Почему не растёт жим лёжа?'].map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}
       </div>`}
-      ${msgs.map((m, idx) => `<div class="msg ${m.role}">${mediaHtml(m)}${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : md(m.text)}${actionsHtml(m, msgs)}${msgFootHtml(m, idx === msgs.length - 1, typing)}</div>`).join('')}
-      ${typing ? (streamText ? `<div class="msg model streaming" data-stream>${md(streamText)}</div>` : '<div class="msg model typing" data-stream><span></span><span></span><span></span></div>') : ''}
-      ${!typing && unanswered(chat) ? `<div class="no-reply"><span>Тренер не ответил</span><button class="chat-act" data-again>${icon('refresh')} Повторить</button><button class="chat-act" data-takeback>${icon('edit')} Изменить</button></div>` : ''}
+      ${msgs.map((m, idx) => `<div class="msg ${m.role}"${m.role === 'user' ? ` data-mine="${m.ts}"` : ''}>${mediaHtml(m)}${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : md(m.text)}${actionsHtml(m, msgs)}${msgFootHtml(m, idx === msgs.length - 1, typing)}</div>`).join('')}
+      ${typing ? (run.text ? `<div class="msg model streaming" data-stream>${md(run.text)}</div>` : '<div class="msg model typing" data-stream><span></span><span></span><span></span></div>') : ''}
+      ${!typing && unanswered(chat) ? `<div class="msg model no-reply"><p class="msg-cut">${tr('Тренер не ответил')}</p><div class="msg-foot"><button class="mf-btn" data-again aria-label="Повторить">${icon('refresh')}</button></div></div>` : ''}
     </div>`;
   const composerHtml = `
     <div class="composer">
       <button class="c-btn attach" data-attach aria-label="Прикрепить фото, видео или PDF">${icon('plus')}</button>
       <div class="c-field">
+        <div class="edit-bar" data-editbar hidden>${icon('edit')}<span><b>Изменение сообщения</b><small data-notr data-edittext></small></span><button class="icon-btn sm" data-editstop aria-label="Отмена">${icon('close')}</button></div>
         <div class="attach-row" data-attach-row></div>
         <textarea data-input rows="1" placeholder="Вопрос тренеру…"></textarea>
         <div class="wave" aria-hidden="true">${'<i></i>'.repeat(BARS)}</div>
@@ -668,7 +675,6 @@ export function render(el, switched) {
   root.querySelectorAll('[data-retry]').forEach((b) => b.addEventListener('click', () => retryLast(b.dataset.retry)));
   const on = (sel, fn) => { const b = root.querySelector(sel); b && b.addEventListener('click', fn); };
   on('[data-again]', () => { if (ready()) answer(cur()); });
-  on('[data-takeback]', takeBack);
   root.querySelectorAll('[data-undo]').forEach((b) => b.addEventListener('click', async () => {
     const m = cur().msgs.find((x) => String(x.ts) === b.dataset.undo);
     if (!m || !(await confirmSheet('Отменить все изменения из этого ответа?', 'Отменить изменения'))) return;
@@ -718,7 +724,7 @@ function loadThumbs() {
 
 function msgFootHtml(m, isLast, typing) {
   if (m.role !== 'model') return '';
-  const note = m.stopped ? 'Ответ остановлен' : m.cut ? (isLast ? 'Ответ оборвался — нажмите «Повторить»' : 'Ответ оборвался') : '';
+  const note = m.stopped ? 'Ответ остановлен' : m.cut ? 'Ответ оборвался' : '';
   return `${note ? `<p class="msg-cut">${tr(note)}</p>` : ''}<div class="msg-foot">
     <button class="mf-btn" data-copy="${m.ts}" aria-label="Скопировать">${icon('copy')}</button>
     ${isLast && !typing ? `<button class="mf-btn" data-retry="${m.ts}" aria-label="Повторить">${icon('refresh')}</button>` : ''}
@@ -767,11 +773,16 @@ function drawPending() {
     ? '<span class="thumb loading"><span class="spinner"></span></span>'
     : `<span class="thumb ${a.kind}">${a.thumb ? `<img src="${a.thumb}" alt="">` : icon('doc')}<button data-rm="${i}" aria-label="Убрать">${icon('close')}</button></span>`).join('');
   row.classList.toggle('show', pending.length > 0);
+  const bar = root.querySelector('[data-editbar]'), em = editing && cur().msgs.find((m) => m.ts === editing.ts);
+  if (editing && !em) editing = null;
+  bar.hidden = !em;
+  if (em) bar.querySelector('[data-edittext]').textContent = em.text;
   syncComposer();
   row.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => { pending.splice(+b.dataset.rm, 1); drawPending(); }));
 }
 
 async function attach() {
+  if (editing) return toast('Сначала закончите изменение сообщения');
   const files = await Media.pickFiles();
   const list = pending;            // файлы остаются в том чате, где их выбрали
   const free = Math.max(0, 6 - list.length);
@@ -802,7 +813,8 @@ function actionsHtml(m, msgs) {
 
 // Обновляет «живой» пузырь ответа во время стриминга без полной перерисовки чата
 function updateStream(chat, text) {
-  streamText = text;
+  const run = runs.get(chat.id);
+  if (run) run.text = text;
   if (!root || !root.isConnected || cur() !== chat) return;
   const el = root.querySelector('[data-stream]');
   if (!el) return;
@@ -819,6 +831,7 @@ function updateStream(chat, text) {
   if (stick) scrollChatEnd();
 }
 
+let lastTag = 0;
 // Диалог с Gemini: модель может вызывать функции приложения, мы их выполняем и возвращаем результат
 async function ask(history, contextText, onDelta, signal) {
   const contents = [];
@@ -835,7 +848,7 @@ async function ask(history, contextText, onDelta, signal) {
     else contents.push({ role: m.role, parts });
   }
   const actions = [];
-  const tag = Date.now();
+  const tag = lastTag = Math.max(Date.now(), lastTag + 1);   // чаты отвечают одновременно — метки не должны совпасть
   let snapped = false;
   try {
     for (let step = 0; step < 8; step++) {
@@ -877,12 +890,12 @@ async function ask(history, contextText, onDelta, signal) {
 
 // Можно ли сейчас спрашивать тренера
 function ready() {
-  if (busy) { toast(busy === cur().id ? 'Тренер ещё отвечает' : 'Тренер отвечает в другом чате — подождите'); return false; }
+  if (runs.has(cur().id)) { toast('Тренер ещё отвечает'); return false; }
   if (!G.hasKey()) { toast('Добавьте ключ Gemini в «Ещё» → «Настройки»', 3500); return false; }
   return true;
 }
 // Последнее сообщение — ваше, а ответа нет: сбой, «Остановить» или приложение закрыли раньше времени
-const unanswered = (chat) => busy !== chat.id && chat.msgs.length > 0 && chat.msgs[chat.msgs.length - 1].role === 'user';
+const unanswered = (chat) => !runs.has(chat.id) && chat.msgs.length > 0 && chat.msgs[chat.msgs.length - 1].role === 'user';
 
 // Файлы вложений после перезапуска достаём из памяти телефона, чтобы вопрос ушёл вместе с ними
 async function restoreMedia(m) {
@@ -901,9 +914,9 @@ async function restoreMedia(m) {
 // Спросить тренера по переписке чата. prev — прежний ответ, который переписываем («Повторить»).
 // Вопрос никогда не пропадает: при сбое он остаётся в чате с кнопкой «Повторить».
 async function answer(chat, prev = null) {
-  busy = chat.id; busySince = performance.now(); retrying = prev; streamText = '';
-  const ctl = stopper = new AbortController();
-  if (Voice.active()) Voice.stop(false);       // «Повторить» во время записи: надиктованное останется в поле
+  const ctl = new AbortController(), run = { text: '', prev, ctl, since: performance.now() };
+  runs.set(chat.id, run);
+  if (Voice.active() && cur() === chat) Voice.stop(false);       // «Повторить» во время записи: надиктованное останется в поле
   render();
   const history = prev ? chat.msgs.filter((m) => m !== prev) : chat.msgs;
   let ok = false, fail = null;
@@ -917,17 +930,16 @@ async function answer(chat, prev = null) {
   } catch (e) {
     fail = e;
     // остановили посреди ответа: то, что уже написано, оставляем
-    if (e.stopped && !prev && !e.snapped && streamText.trim()) {
-      chat.msgs.push({ role: 'model', text: streamText.trim(), ts: Date.now(), stopped: true });
+    if (e.stopped && !prev && !e.snapped && run.text.trim()) {
+      chat.msgs.push({ role: 'model', text: run.text.trim(), ts: Date.now(), stopped: true });
       chat.ts = Date.now();
     }
   }
-  busy = null; retrying = null; streamText = ''; stopper = null;
+  runs.delete(chat.id);
   save();
   const here = cur() === chat;
   if (ok && !chat.named && !chat.aiTitle) nameChat(chat);
   if (ok && !here) toast(`Тренер ответил в чате «${chat.title}»`, 3000);
-  if (fail && fail.stopped && !here) toast('Ответ остановлен');
   if (fail && !fail.stopped) toast(here ? fail.message : `Тренер не ответил в чате «${chat.title}»: ${fail.message}`, 4500);
   if (root.isConnected) rerender();
 }
@@ -942,21 +954,121 @@ function retryLast(tsStr) {
   answer(chat, prev);
 }
 
-// «Изменить» у вопроса без ответа: текст возвращается в поле ввода
-function takeBack() {
-  const chat = cur(), m = chat.msgs[chat.msgs.length - 1];
-  if (busy || !m || m.role !== 'user') return;
+// ---------- Своё сообщение: зажать → «Изменить» / «Скопировать» ----------
+function bindHold() {
+  if (root._hold) return;
+  root._hold = true;
+  let timer = null, from = null, held = false;
+  const drop = () => { clearTimeout(timer); timer = null; root.querySelectorAll('.msg.holding').forEach((x) => x.classList.remove('holding')); };
+  const open = (el) => {
+    drop(); held = true;
+    // «нажатие» от отпускания пальца приходит сразу же; дальше обычные нажатия не трогаем
+    const up = () => { ['pointerup', 'pointercancel'].forEach((t) => window.removeEventListener(t, up)); setTimeout(() => { held = false; }, 60); };
+    ['pointerup', 'pointercancel'].forEach((t) => window.addEventListener(t, up));
+    navigator.vibrate && navigator.vibrate(12);
+    msgMenu(el);
+  };
+  root.addEventListener('pointerdown', (e) => {
+    held = false;
+    const el = e.target.closest('[data-mine]');
+    if (!el || e.button) return;
+    from = { x: e.clientX, y: e.clientY };
+    el.classList.add('holding');
+    timer = setTimeout(() => open(el), 420);
+  });
+  root.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 10) drop(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => root.addEventListener(t, drop));
+  // палец отпустили после зажатия: это не нажатие (не открываем вложение и не прячем клавиатуру)
+  root.addEventListener('click', (e) => { if (held) { held = false; e.preventDefault(); e.stopPropagation(); } }, true);
+  root.addEventListener('contextmenu', (e) => {
+    const el = e.target.closest('[data-mine]');
+    if (!el) return;
+    e.preventDefault();
+    if (!document.querySelector('.msg-menu-bg')) open(el);
+  });
+}
+function msgMenu(el) {
+  const m = cur().msgs.find((x) => String(x.ts) === el.dataset.mine);
+  if (!m) return;
+  const box = el.getBoundingClientRect(), bg = document.createElement('div');
+  bg.className = 'msg-menu-bg';
+  bg.innerHTML = `<div class="msg-menu" role="menu">
+      <button role="menuitem" data-m="edit">${icon('edit')} Изменить</button>
+      <button role="menuitem" data-m="copy">${icon('copy')} Скопировать</button></div>`;
+  document.body.appendChild(bg);
+  el.classList.add('picked');
+  // под сообщением, а если там нет места — над ним
+  const menu = bg.firstElementChild, h = menu.offsetHeight, comp = root.querySelector('.composer').getBoundingClientRect().top;
+  const below = box.bottom + 8 + h < comp, top = below ? box.bottom + 8 : Math.max(60, Math.min(box.top - h - 8, comp - h - 8));
+  menu.style.top = top + 'px';
+  menu.style.right = Math.max(12, window.innerWidth - box.right) + 'px';
+  menu.style.transformOrigin = below ? 'top right' : 'bottom right';
+  requestAnimationFrame(() => bg.classList.add('in'));
+  const close = () => {
+    el.classList.remove('picked'); bg.classList.remove('in');
+    window.removeEventListener('hashchange', close);
+    setTimeout(() => bg.remove(), 200);
+  };
+  window.addEventListener('hashchange', close);
+  bg.addEventListener('pointerdown', (e) => { if (kbFocused()) e.preventDefault(); });
+  // закрываем по нажатию мимо; отпускание зажатого пальца сюда не приходит
+  let fresh = false;
+  bg.addEventListener('pointerdown', () => { fresh = true; });
+  bg.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-m]');
+    if (!fresh && e.detail) return;
+    close();
+    if (!b) return;
+    if (b.dataset.m === 'copy') copyText(m.text); else startEdit(m);
+  });
+}
+function startEdit(m) {
+  if (runs.has(cur().id)) return toast('Сначала остановите ответ');
+  if (pending.length) return toast('Сначала отправьте или уберите вложения', 3000);
+  if (Voice.active()) Voice.cancel();
   const inp = root.querySelector('.composer [data-input]');
-  if (inp.value.trim() || pending.length) return toast('Сначала отправьте или очистите то, что в поле ввода', 3500);
-  if (m.media && m.media.length) return toast('С вложениями — нажмите «Повторить»', 3500);
-  chat.msgs.pop();
-  save(); render();
-  inp.value = m.text; syncComposer();
+  editing = { ts: m.ts, saved: editing ? editing.saved : inp.value };
+  inp.value = m.text;
+  if (proxy) { proxy.value = ''; proxyBase = m.text; }
+  drawPending();
+  if (!kbFocused()) { if (matchMedia('(pointer: coarse)').matches) openKeyboard(inp); else inp.focus(); }
+  if (document.activeElement === inp) inp.setSelectionRange(m.text.length, m.text.length);
+}
+function stopEdit() {
+  if (!editing) return;
+  const inp = root.querySelector('.composer [data-input]');
+  inp.value = editing.saved || '';
+  if (proxy) { proxy.value = ''; proxyBase = inp.value; }
+  editing = null;
+  drawPending();
+}
+// Отправка правки: сообщение меняется на месте (вложения остаются), всё, что было после него, заменяет новый ответ
+async function sendEdit(text) {
+  const chat = cur(), ed = editing, at = chat.msgs.findIndex((m) => m.ts === ed.ts), m = chat.msgs[at];
+  if (!m) return stopEdit();
+  if (!text) return toast('Введите текст сообщения');
+  if (!ready()) return;
+  const after = chat.msgs.slice(at + 1);
+  const wrote = after.some((x) => x.actions && x.actions.length && !x.undone);
+  if (wrote || after.length > 1) {
+    const q = 'Сообщения после этого удалятся, тренер ответит заново.' + (wrote ? ' То, что он уже записал в приложение, останется.' : '');
+    if (!(await confirmSheet(q, 'Изменить'))) return;
+    if (editing !== ed || cur() !== chat || runs.has(chat.id)) return;
+  }
+  deleteMedia({ msgs: after });
+  chat.msgs = chat.msgs.slice(0, at + 1);
+  m.text = text;
+  if (at === 0 && !chat.named) { chat.title = autoTitle(text); chat.aiTitle = false; }
+  chat.ts = Date.now();
+  stopEdit();
+  saveNow();
+  answer(chat);
 }
 
 async function send(text) {
   text = (text || '').trim();
-  if (busy) return ready();
+  if (runs.has(cur().id)) return ready();
+  if (editing) return sendEdit(text);
   if (pending.some((a) => a.loading)) return toast('Подождите, файл ещё обрабатывается');
   if (!text && !pending.length) return;
   if (!ready()) return;
