@@ -22,6 +22,7 @@ let pending = [];            // вложения к следующему соо�
 const mediaParts = new Map(); // ts сообщения -> части с файлами (только в памяти, до перезапуска)
 const thumbCache = new Map(); // 'ts:i' -> data URL миниатюры из IndexedDB
 let thumbsMigrated = false;
+let busySince = 0;           // когда начался ответ: второе касание сразу после «Отправить» его не останавливает
 let stopper = null;          // AbortController текущего ответа — для «Остановить»
 const drafts = new Map();    // id чата -> { text, pending }: недописанное остаётся в своём чате
 
@@ -474,14 +475,20 @@ function contextText() {
   ].join('\n');
 }
 
-// Есть текст или вложение — микрофон уезжает в поле и превращается в «Отправить»
+// Есть текст или вложение — микрофон уезжает в поле и превращается в «Отправить».
+// Пока тренер отвечает в этом чате, та же кнопка — квадрат «Остановить»
 function syncComposer() {
   const c = root && root.querySelector(':scope > .composer');
   if (!c) return;
   const inp = c.querySelector('[data-input]');
   const has = !!inp.value.trim() || pending.length > 0;
   // во время записи и расшифровки поле тоже «развёрнуто»: микрофон уехал, внутри — кнопки
-  c.classList.toggle('has-text', has || c.classList.contains('rec') || c.classList.contains('transcribing'));
+  const voice = c.classList.contains('rec') || c.classList.contains('transcribing');
+  const stop = !!busy && busy === cur().id && !voice, sb = c.querySelector('[data-send]');
+  c.classList.toggle('answering', stop);
+  c.classList.toggle('has-text', has || voice || stop);
+  sb.disabled = !!busy && !stop;
+  sb.setAttribute('aria-label', stop ? 'Остановить' : 'Отправить');
   const grow = () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 140) + 'px'; };
   grow();
   document.documentElement.style.setProperty('--comp-h', c.offsetHeight + 'px');
@@ -565,6 +572,10 @@ function wireComposer() {
   root.querySelector('[data-send]').addEventListener('click', () => {
     if (Voice.active()) return Voice.stop(true);       // во время записи — расшифровать и сразу отправить
     if (root.querySelector('.composer.transcribing')) return;
+    if (root.querySelector('.composer.answering')) {
+      if (stopper && performance.now() - busySince > 400) { navigator.vibrate && navigator.vibrate(10); stopper.abort(); }
+      return;
+    }
     send(input.value);
   });
   root.querySelector('[data-stoprec]').addEventListener('click', () => Voice.stop(false));
@@ -619,7 +630,7 @@ export function render(el, switched) {
         ${['Как правильно делать румынскую тягу?', 'Чем добрать 150 г белка за день?', 'Почему не растёт жим лёжа?'].map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}
       </div>`}
       ${msgs.map((m, idx) => `<div class="msg ${m.role}">${mediaHtml(m)}${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : md(m.text)}${actionsHtml(m, msgs)}${msgFootHtml(m, idx === msgs.length - 1, typing)}</div>`).join('')}
-      ${typing ? (streamText ? `<div class="msg model streaming" data-stream>${md(streamText)}</div>` : '<div class="msg model typing" data-stream><span></span><span></span><span></span></div>') + `<button class="chat-act" data-stopans>${icon('stop')} Остановить</button>` : ''}
+      ${typing ? (streamText ? `<div class="msg model streaming" data-stream>${md(streamText)}</div>` : '<div class="msg model typing" data-stream><span></span><span></span><span></span></div>') : ''}
       ${!typing && unanswered(chat) ? `<div class="no-reply"><span>Тренер не ответил</span><button class="chat-act" data-again>${icon('refresh')} Повторить</button><button class="chat-act" data-takeback>${icon('edit')} Изменить</button></div>` : ''}
     </div>`;
   const composerHtml = `
@@ -630,7 +641,7 @@ export function render(el, switched) {
         <textarea data-input rows="1" placeholder="Вопрос тренеру…"></textarea>
         <div class="wave" aria-hidden="true">${'<i></i>'.repeat(BARS)}</div>
         <button class="stop-rec" data-stoprec aria-label="Остановить запись">${icon('stop')}</button>
-        <button class="send" data-send aria-label="Отправить" ${busy ? 'disabled' : ''}>${icon('up')}<span class="send-spin"></span></button>
+        <button class="send" data-send aria-label="Отправить">${icon('up')}<i class="send-stop"></i><span class="send-spin"></span></button>
       </div>
       <button class="c-btn mic" data-mic aria-label="Голосовой ввод">${icon('mic')}</button>
     </div>`;
@@ -639,7 +650,6 @@ export function render(el, switched) {
   if (keep) {
     [...root.children].forEach((ch) => { if (ch !== keep) ch.remove(); });
     keep.insertAdjacentHTML('beforebegin', html);
-    keep.querySelector('[data-send]').disabled = !!busy;
   } else {
     root.innerHTML = html + composerHtml;
     wireComposer();
@@ -658,7 +668,6 @@ export function render(el, switched) {
   }));
   root.querySelectorAll('[data-retry]').forEach((b) => b.addEventListener('click', () => retryLast(b.dataset.retry)));
   const on = (sel, fn) => { const b = root.querySelector(sel); b && b.addEventListener('click', fn); };
-  on('[data-stopans]', () => stopper && stopper.abort());
   on('[data-again]', () => { if (ready()) answer(cur()); });
   on('[data-takeback]', takeBack);
   root.querySelectorAll('[data-undo]').forEach((b) => b.addEventListener('click', async () => {
@@ -893,7 +902,7 @@ async function restoreMedia(m) {
 // Спросить тренера по переписке чата. prev — прежний ответ, который переписываем («Повторить»).
 // Вопрос никогда не пропадает: при сбое он остаётся в чате с кнопкой «Повторить».
 async function answer(chat, prev = null) {
-  busy = chat.id; retrying = prev; streamText = '';
+  busy = chat.id; busySince = performance.now(); retrying = prev; streamText = '';
   const ctl = stopper = new AbortController();
   render();
   const history = prev ? chat.msgs.filter((m) => m !== prev) : chat.msgs;
