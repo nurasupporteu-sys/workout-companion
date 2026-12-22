@@ -31,7 +31,7 @@ const D = {
   'Предыдущий день': 'Previous day', 'Выбрать день в календаре': 'Pick a day in the calendar', 'Следующий день': 'Next day',
   'осталось': 'left', 'сверх нормы': 'over target', 'из': 'of',
   'Белки': 'Protein', 'Жиры': 'Fat', 'Углеводы': 'Carbs', 'Углев.': 'Carbs',
-  'Как вчера': 'Same as yesterday', 'Добавить в «': 'Add to «', 'Добавить в': 'Add to', 'Неделя': 'Week', 'Средне за дни с записями:': 'Average over logged days:',
+  'Как вчера': 'Same as yesterday', 'Отметить всё': 'Mark all', 'Добавить в «': 'Add to «', 'Добавить в': 'Add to', 'Неделя': 'Week', 'Средне за дни с записями:': 'Average over logged days:',
   'ккал · цель': 'kcal · target', 'Приём пищи': 'Meal', 'Удалить запись': 'Delete entry', 'Введите граммы': 'Enter grams',
   'На 100 г:': 'Per 100 g:', 'Сколько съели, г': 'Amount eaten, g', 'Добавлено': 'Added', 'Добавлено (≈)': 'Added (≈)',
   'Поиск продукта': 'Search food', 'Фото этикетки': 'Label photo', 'Штрих-код': 'Barcode', 'Свой продукт': 'Custom food',

@@ -907,21 +907,30 @@ body.kb-anim[data-tab="coach"] .tabbar { transition: transform var(--kb-tr), opa
 /* в окне чата отступ под вырез уже есть у самого окна — у шапки он второй раз не нужен */
 body.kb-open .view[data-view="coach"] .island-hdr { top: 2px; }
 
-/* Повтор вчерашнего приёма пищи — строка в меню добавления, в стиле кнопок над ней */
-.repeat-btn { display: flex; align-items: center; gap: 11px; width: 100%; margin: 8px 0 6px; padding: 9px 11px; border-radius: 20px;
-  background: var(--fill); text-align: left; }
-.repeat-btn:active { transform: scale(.98); background: var(--fill2); }
-.repeat-btn .mi { flex: none; width: 38px; height: 38px; border-radius: 11px; }
-.repeat-btn .mi svg { width: 24px; height: 24px; }
+/* Повтор вчерашнего приёма пищи — строка в меню добавления, раскрывается в список продуктов */
+.repeat-box { margin: 8px 0 6px; padding: 0 11px; border-radius: 20px; background: var(--fill); transition: background-color .35s ease; }
+.repeat-box.sel { background: color-mix(in srgb, var(--ok) 16%, transparent); }
+.rep-head { display: flex; align-items: center; gap: 11px; }
+.rep-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; padding: 9px 0; text-align: left; }
+.rep-main .mi { flex: none; width: 38px; height: 38px; border-radius: 11px; }
+.rep-main .mi svg { width: 24px; height: 24px; }
 /* отступ у самого списка, а не у строки: иначе вырос бы и компактный вид шторки */
-.repeat-btn + .food-list { padding-top: 14px; }
+.repeat-box + .food-list { padding-top: 14px; }
 .rep-txt { flex: 1; min-width: 0; }
-.rep-txt b { display: block; font-size: 15px; font-weight: 650; }
+.rep-txt b { display: block; font-size: 15px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rep-txt b .ico { width: 13px; height: 13px; margin-left: 4px; vertical-align: -1px; color: var(--muted); transition: transform .35s cubic-bezier(.32, .72, 0, 1); }
+.repeat-box.open .rep-txt b .ico { transform: rotate(90deg); }
 .rep-txt small { display: block; margin-top: 1px; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rep-k { flex: none; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.repeat-btn { transition: transform .15s, background-color .35s ease; }
-.repeat-btn.sel, .repeat-btn.sel:active { background: color-mix(in srgb, var(--ok) 16%, transparent); }
-.repeat-btn.sel .rep-k { color: var(--ok); }
+.repeat-box.sel .rep-k { color: var(--ok); }
+.rep-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .45s cubic-bezier(.32, .72, 0, 1); }
+.rep-body > div { overflow: hidden; min-height: 0; opacity: 0; transition: opacity .3s; }
+.repeat-box.open .rep-body { grid-template-rows: 1fr; }
+.repeat-box.open .rep-body > div { opacity: 1; }
+.rep-item { display: flex; align-items: center; gap: 11px; width: 100%; padding: 8px 4px 8px 0; border-top: 1px solid var(--line); text-align: left; }
+.rep-item .rep-txt b { font-size: 14.5px; font-weight: 550; }
+.rep-item .qa-btn { width: 30px; height: 30px; }
+.rep-item .qa-btn .ico { width: 16px; height: 16px; }
 
 /* Цель: тренировок в неделю */
 .week-goal { display: block; width: 100%; text-align: left; transition: transform .15s; }
