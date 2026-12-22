@@ -2,7 +2,7 @@
 import { state, save } from './store.js';
 import { icon } from './icons.js';
 import { BASE_FOODS } from './foods.js';
-import { trName } from './i18n.js';
+import { tr, trName } from './i18n.js';
 import { streakButton, openStreak } from './streak.js';
 import * as G from './gemini.js';
 import {
@@ -41,7 +41,11 @@ export function addEntryOn(dateKey, meal, food, g, extra = {}) {
   save();
   return e;
 }
+function unfoldMeal(meal) {
+  if (state.settings.mealsFolded && state.settings.mealsFolded[meal]) state.settings.mealsFolded[meal] = false;
+}
 function addEntry(meal, food, g, extra = {}) {
+  unfoldMeal(meal);
   return addEntryOn(day, meal, food, g, extra);
 }
 
@@ -166,7 +170,7 @@ function animateFrom(old) {
   numbers().forEach((b, k) => {
     if (k === '|0' && root.querySelector('.ring-text span').textContent !== old.side) return;   // «осталось» ↔ «сверх нормы»
     const from = old.nums.get(k) || 0, end = firstNum(b);
-    if (from !== end) tween.push({ b, from, end, text: b.textContent });
+    if (from !== end) tween.push({ b, from, end, text: tr(b.textContent) });
   });
   if (!tween.length) return;
   const draw = (p) => tween.forEach((t) => { t.b.textContent = p < 1 ? t.text.replace(/\d+/, Math.round(t.from + (t.end - t.from) * p)) : t.text; });
@@ -314,6 +318,7 @@ function yesterdayMeal(meal) {
 }
 // Копирует выбранные вчерашние записи в открытый день
 function repeatEntries(items) {
+  items.forEach((e) => unfoldMeal(e.meal));
   (state.diary[day] ||= []).push(...items.map((e) => ({ ...e, id: uid(), t: Date.now() })));
   save();
 }

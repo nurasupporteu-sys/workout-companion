@@ -401,6 +401,14 @@ function md(text) {
   const closeList = () => { if (inList) { html += '</ul>'; inList = false; } };
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
+    // Блок кода ``` ... ```
+    if (/^\s*```/.test(raw)) {
+      closeList();
+      const code = [];
+      for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) code.push(lines[i]);
+      html += `<pre><code>${code.join('\n')}</code></pre>`;
+      continue;
+    }
     // Таблица Markdown: строка с | + строка-разделитель | --- | --- |
     if (raw.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) {
       closeList();
@@ -773,15 +781,19 @@ function updateStream(chat, text) {
 
 // Диалог с Gemini: модель может вызывать функции приложения, мы их выполняем и возвращаем результат
 async function ask(history, contextText, onDelta) {
-  const contents = history.slice(-30).map((m) => {
+  const contents = [];
+  for (const m of history.slice(-30)) {
     const parts = [];
     if (mediaParts.has(m.ts)) parts.push(...mediaParts.get(m.ts));
     else if (m.media && m.media.length) parts.push({ text: `[Ранее были вложения: ${m.media.map((a) => a.label).join(', ')} — сейчас они недоступны]` });
     // пустой текст Gemini не принимает (сообщение из одних вложений)
     if (m.text && m.text.trim()) parts.push({ text: m.text });
     if (!parts.length) parts.push({ text: m.role === 'user' ? '(вложение)' : '…' });
-    return { role: m.role, parts };
-  });
+    // Если подряд идут два сообщения одной роли (напр. после частичного сбоя), склеиваем их для API
+    const prev = contents[contents.length - 1];
+    if (prev && prev.role === m.role) prev.parts.push(...parts);
+    else contents.push({ role: m.role, parts });
+  }
   const actions = [];
   const tag = Date.now();
   let snapped = false;
@@ -830,15 +842,18 @@ async function retryLast(tsStr) {
   if (prev.actions && prev.actions.length && !prev.undone) return toast('Сначала отмените изменения этого ответа', 3000);
   // Прежний ответ только прячем и заменяем, когда готов новый: закроете приложение — он останется
   busy = chat.id; retrying = prev; streamText = ''; render();
+  let ok = false;
   try {
     const r = await ask(chat.msgs.slice(0, -1), state.settings.shareContext ? contextText() : '', (txt) => updateStream(chat, txt));
     if (!r.failed) chat.msgs = chat.msgs.filter((m) => m !== prev);
     chat.msgs.push({ role: 'model', text: r.text, ts: r.tag, actions: r.actions.length ? r.actions : undefined });
     chat.ts = Date.now();
+    ok = true;
   } catch (e) {
     toast(e.message, 4000);
   }
   busy = null; retrying = null; streamText = ''; save();
+  if (ok && cur() !== chat) toast(`Тренер ответил в чате «${chat.title}»`, 3000);
   if (root.isConnected) rerender();
 }
 

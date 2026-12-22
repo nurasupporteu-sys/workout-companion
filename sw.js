@@ -1,6 +1,6 @@
 // Service worker: кэширует файлы приложения, чтобы оно открывалось без интернета.
 // При изменении любых файлов приложения увеличьте VERSION — телефон подтянет новую версию.
-const VERSION = 'wc-82';
+const VERSION = 'wc-83';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/store.js', 'js/util.js', 'js/theme.js', 'js/foods.js', 'js/exercises.js',

@@ -649,8 +649,8 @@ function renderActive() {
           ${e.sets.map((s, j) => `
             <div class="set-row ${s.done ? 'done' : ''} ${s.done && s.pr ? 'pr' : ''}" data-set="${j}">
               <span class="set-n">${j + 1}</span>
-              <input data-f="kg" class="${s.kgAuto ? 'auto' : ''}" inputmode="decimal" value="${s.kg}" placeholder="${s.phKg}">
-              <input data-f="reps" class="${s.repsAuto ? 'auto' : ''}" inputmode="numeric" value="${s.reps}" placeholder="${s.phReps}">
+              <input data-f="kg" class="${s.kgAuto ? 'auto' : ''}" inputmode="decimal" value="${esc(s.kg)}" placeholder="${esc(s.phKg)}">
+              <input data-f="reps" class="${s.repsAuto ? 'auto' : ''}" inputmode="numeric" value="${esc(s.reps)}" placeholder="${esc(s.phReps)}">
               <button class="fail ${s.fail ? 'on' : ''}" data-fail aria-label="Отказ">О</button>
               <button class="tick" data-done aria-label="Подход сделан">${icon('check')}</button>
             </div>`).join('')}
@@ -935,7 +935,7 @@ function editWorkout(id) {
   if (!w) return;
   const d = JSON.parse(JSON.stringify(w));
   let dateStr = todayKey(new Date(d.start));
-  let durMin = Math.max(1, Math.round((d.end - d.start) / 60000));
+  let durVal = String(Math.max(1, Math.round((d.end - d.start) / 60000)));
   const s = sheet('', { tall: true });
   const draw = () => {
     s.el.innerHTML = `
@@ -943,7 +943,7 @@ function editWorkout(id) {
       <label class="field"><span>Название</span><input data-wname value="${esc(d.name)}"></label>
       <div class="grid2">
         <label class="field"><span>Дата</span><input type="date" data-wdate value="${dateStr}"></label>
-        <label class="field"><span>Длительность, мин</span><input inputmode="numeric" data-wdur value="${durMin}"></label>
+        <label class="field"><span>Длительность, мин</span><input inputmode="numeric" data-wdur value="${esc(durVal)}"></label>
       </div>
       ${d.exercises.map((e, i) => `
         <div class="tpl-ex" data-ei="${i}">
@@ -955,8 +955,8 @@ function editWorkout(id) {
             ${e.sets.map((st, j) => `
               <div class="set-row edit-set" data-si="${j}">
                 <span class="set-n">${j + 1}</span>
-                <input data-f="kg" inputmode="decimal" value="${st.kg}">
-                <input data-f="reps" inputmode="numeric" value="${st.reps}">
+                <input data-f="kg" inputmode="decimal" value="${esc(st.kg)}">
+                <input data-f="reps" inputmode="numeric" value="${esc(st.reps)}">
                 <button class="fail ${st.fail ? 'on' : ''}" data-fail aria-label="Отказ">О</button>
                 <button class="icon-btn sm" data-rms="${j}" aria-label="Удалить">${icon('close')}</button>
               </div>`).join('')}
@@ -968,7 +968,7 @@ function editWorkout(id) {
 
     s.el.querySelector('[data-wname]').addEventListener('input', (ev) => (d.name = ev.target.value));
     s.el.querySelector('[data-wdate]').addEventListener('change', (ev) => { if (ev.target.value) dateStr = ev.target.value; });
-    s.el.querySelector('[data-wdur]').addEventListener('input', (ev) => (durMin = Math.max(1, r0(num(ev.target.value)) || 1)));
+    s.el.querySelector('[data-wdur]').addEventListener('input', (ev) => (durVal = ev.target.value));
     s.el.querySelectorAll('[data-ei]').forEach((box) => {
       const i = +box.dataset.ei, e = d.exercises[i];
       box.querySelectorAll('[data-si]').forEach((row) => {
@@ -983,7 +983,7 @@ function editWorkout(id) {
       e.sets.push({ kg: last ? last.kg : 0, reps: last ? last.reps : 10, fail: false, done: true });
       draw();
     }));
-    s.el.querySelectorAll('[data-rmex]').forEach((b) => b.addEventListener('click', () => { d.exercises.splice(+b.dataset.rmex, 1); draw(); }));
+    s.el.querySelectorAll('[data-rmex]').forEach((b) => b.addEventListener('click', () => { d.exercises.splice(+b.dataset.rmex, 1); normalizeSS(d.exercises); draw(); }));
     s.el.querySelector('[data-addex]').addEventListener('click', () => pickExercise((ex) => {
       d.exercises.push({ exId: ex.id, ss: null, plan: {}, sets: [{ kg: 0, reps: 10, fail: false, done: true }] });
       draw();
@@ -998,8 +998,8 @@ function editWorkout(id) {
       newD.setHours(oldD.getHours(), oldD.getMinutes(), oldD.getSeconds(), 0);
       w.name = d.name.trim() || w.name;
       w.start = newD.getTime();
-      w.end = w.start + Math.max(1, durMin) * 60000;
-      w.exercises = cleaned;
+      w.end = w.start + Math.max(1, r0(num(durVal)) || 1) * 60000;
+      w.exercises = normalizeSS(cleaned);
       save(); s.close(); render(); toast('Сохранено');
     });
   };
