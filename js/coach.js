@@ -955,18 +955,28 @@ function retryLast(tsStr) {
 }
 
 // ---------- Своё сообщение: зажать → «Изменить» / «Скопировать» ----------
+// Пока палец на сообщении, на экране нечего выделять: иначе iPhone выделит текст рядом или в самом меню
+const noSelect = (on) => {
+  document.body.classList.toggle('no-select', on);
+  if (on) { const sel = getSelection(); if (sel && !kbFocused()) sel.removeAllRanges(); }
+};
 function bindHold() {
   if (root._hold) return;
   root._hold = true;
   let timer = null, from = null, held = false;
-  const drop = () => { clearTimeout(timer); timer = null; root.querySelectorAll('.msg.holding').forEach((x) => x.classList.remove('holding')); };
+  const drop = () => {
+    clearTimeout(timer); timer = null;
+    root.querySelectorAll('.msg.holding').forEach((x) => x.classList.remove('holding'));
+    if (!document.querySelector('.msg-menu-bg')) noSelect(false);
+  };
   const open = (el) => {
-    drop(); held = true;
+    clearTimeout(timer); timer = null; held = true;
     // «нажатие» от отпускания пальца приходит сразу же; дальше обычные нажатия не трогаем
     const up = () => { ['pointerup', 'pointercancel'].forEach((t) => window.removeEventListener(t, up)); setTimeout(() => { held = false; }, 60); };
     ['pointerup', 'pointercancel'].forEach((t) => window.addEventListener(t, up));
     navigator.vibrate && navigator.vibrate(12);
     msgMenu(el);
+    drop();
   };
   root.addEventListener('pointerdown', (e) => {
     held = false;
@@ -974,11 +984,14 @@ function bindHold() {
     if (!el || e.button) return;
     from = { x: e.clientX, y: e.clientY };
     el.classList.add('holding');
+    noSelect(true);
     timer = setTimeout(() => open(el), 420);
   });
   root.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 10) drop(); });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => root.addEventListener(t, drop));
-  // палец отпустили после зажатия: это не нажатие (не открываем вложение и не прячем клавиатуру)
+  // меню открыто, а палец ещё на экране: чат под ним не прокручиваем, отпускание — не нажатие
+  root.addEventListener('touchmove', (e) => { if (held && e.cancelable) e.preventDefault(); }, { passive: false });
+  root.addEventListener('touchend', (e) => { if (held && e.cancelable) e.preventDefault(); }, { passive: false });
   root.addEventListener('click', (e) => { if (held) { held = false; e.preventDefault(); e.stopPropagation(); } }, true);
   root.addEventListener('contextmenu', (e) => {
     const el = e.target.closest('[data-mine]');
@@ -987,37 +1000,61 @@ function bindHold() {
     if (!document.querySelector('.msg-menu-bg')) open(el);
   });
 }
+// Как в Telegram: всё вокруг размыто, чёткими остаются само сообщение (его копия над размытием) и меню под ним
 function msgMenu(el) {
   const m = cur().msgs.find((x) => String(x.ts) === el.dataset.mine);
   if (!m) return;
-  const box = el.getBoundingClientRect(), bg = document.createElement('div');
+  noSelect(true);
+  const cs = getComputedStyle(el), w = parseFloat(cs.width), full = parseFloat(cs.height), box = el.getBoundingClientRect();
+  const y0 = box.top + box.height / 2 - full / 2;       // место без учёта лёгкого сжатия при зажатии
+  const right = Math.max(12, window.innerWidth - (box.left + box.width / 2 + w / 2));
+  const bg = document.createElement('div');
   bg.className = 'msg-menu-bg';
-  bg.innerHTML = `<div class="msg-menu" role="menu">
+  bg.innerHTML = `<div class="msg-menu-blur"></div><div class="msg-menu" role="menu">
       <button role="menuitem" data-m="edit">${icon('edit')} Изменить</button>
       <button role="menuitem" data-m="copy">${icon('copy')} Скопировать</button></div>`;
+  const copy = el.cloneNode(true), menu = bg.querySelector('.msg-menu');
+  copy.removeAttribute('data-mine');
+  copy.classList.remove('holding');
+  copy.classList.add('msg-lift');
+  bg.insertBefore(copy, menu);
   document.body.appendChild(bg);
-  el.classList.add('picked');
-  // под сообщением, а если там нет места — над ним
-  const menu = bg.firstElementChild, h = menu.offsetHeight, comp = root.querySelector('.composer').getBoundingClientRect().top;
-  const below = box.bottom + 8 + h < comp, top = below ? box.bottom + 8 : Math.max(60, Math.min(box.top - h - 8, comp - h - 8));
-  menu.style.top = top + 'px';
-  menu.style.right = Math.max(12, window.innerWidth - box.right) + 'px';
-  menu.style.transformOrigin = below ? 'top right' : 'bottom right';
-  requestAnimationFrame(() => bg.classList.add('in'));
-  const close = () => {
-    el.classList.remove('picked'); bg.classList.remove('in');
-    window.removeEventListener('hashchange', close);
-    setTimeout(() => bg.remove(), 200);
+  // сообщение сдвигается, только если вместе с меню не помещается на экран; очень длинное — обрезается
+  const vv = window.visualViewport, H = (vv && document.body.classList.contains('kb-open') ? vv.height : window.innerHeight) - 24;
+  const minTop = 56, gap = 8, mh = menu.offsetHeight, room = Math.max(80, H - minTop - gap - mh), h = Math.min(full, room);
+  const y = Math.max(minTop, Math.min(y0, H - mh - gap - h));
+  copy.classList.toggle('cut', h < full);
+  Object.assign(copy.style, { top: y + 'px', right: right + 'px', width: w + 'px', height: h + 'px' });
+  Object.assign(menu.style, { top: y + h + gap + 'px', right: right + 'px' });
+  const place = (dy, k) => { copy.style.transform = `translateY(${dy}px) scale(${k})`; };
+  place(y0 - y, .96);
+  el.style.visibility = 'hidden';
+  void copy.offsetWidth;
+  bg.classList.add('in');
+  place(0, 1);
+  let gone = false;
+  const close = (now) => {
+    if (gone) return;
+    gone = true;
+    window.removeEventListener('hashchange', onHash);
+    bg.classList.remove('in');
+    noSelect(false);
+    const done = () => { el.style.visibility = ''; bg.remove(); };
+    if (now) return done();
+    place(y0 - y, 1);
+    setTimeout(done, 260);
   };
-  window.addEventListener('hashchange', close);
-  bg.addEventListener('pointerdown', (e) => { if (kbFocused()) e.preventDefault(); });
+  const onHash = () => close(true);
+  window.addEventListener('hashchange', onHash);
   // закрываем по нажатию мимо; отпускание зажатого пальца сюда не приходит
   let fresh = false;
-  bg.addEventListener('pointerdown', () => { fresh = true; });
+  bg.addEventListener('pointerdown', (e) => { fresh = true; if (kbFocused()) e.preventDefault(); });
+  bg.addEventListener('contextmenu', (e) => e.preventDefault());
+  bg.addEventListener('touchmove', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
   bg.addEventListener('click', (e) => {
     const b = e.target.closest('[data-m]');
     if (!fresh && e.detail) return;
-    close();
+    close(b && b.dataset.m === 'edit');
     if (!b) return;
     if (b.dataset.m === 'copy') copyText(m.text); else startEdit(m);
   });

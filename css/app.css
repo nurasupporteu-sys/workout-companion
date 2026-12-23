@@ -1014,11 +1014,16 @@ body.kb-open .view[data-view="coach"] .island-hdr { top: 2px; }
 /* Своё сообщение: зажать — меню «Изменить» / «Скопировать» */
 .msg.user { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: transform .3s cubic-bezier(.32, .72, 0, 1); }
 .msg.user.holding { transform: scale(.96); transition-delay: .1s; }
-.msg.user.picked { position: relative; z-index: 1; transform: scale(1.02); }
-.msg-menu-bg { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0); transition: background .2s; }
-.msg-menu-bg.in { background: rgba(0, 0, 0, .28); }
+body.no-select, body.no-select *:not(input):not(textarea) { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }
+body.no-select input, body.no-select textarea { -webkit-user-select: text; user-select: text; }
+.msg-menu-bg { position: fixed; inset: 0; z-index: 60; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+.msg-menu-blur { position: absolute; inset: -120px 0; background: color-mix(in srgb, var(--bg0) 38%, transparent); -webkit-backdrop-filter: blur(16px) saturate(130%); backdrop-filter: blur(16px) saturate(130%);
+  opacity: 0; transition: opacity .26s ease; }
+.msg-menu-bg.in .msg-menu-blur { opacity: 1; }
+.msg.msg-lift { position: absolute; margin: 0; max-width: none; pointer-events: none; overflow: hidden; transition: transform .34s cubic-bezier(.34, 1.25, .64, 1); }
+.msg-lift.cut { -webkit-mask-image: linear-gradient(#000 calc(100% - 44px), transparent); mask-image: linear-gradient(#000 calc(100% - 44px), transparent); }
 .msg-menu { position: absolute; min-width: 190px; padding: 5px; border-radius: 20px; background: var(--glass-strong); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); opacity: 0; transform: scale(.7); transition: opacity .16s ease, transform .3s cubic-bezier(.34, 1.25, .64, 1); }
+  -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); opacity: 0; transform: scale(.7); transform-origin: top right; transition: opacity .16s ease, transform .3s cubic-bezier(.34, 1.25, .64, 1); }
 .msg-menu-bg.in .msg-menu { opacity: 1; transform: none; }
 .msg-menu button { display: flex; align-items: center; gap: 11px; width: 100%; padding: 12px 13px; border-radius: 15px; font-size: 15.5px; font-weight: 550; text-align: left; }
 .msg-menu button:active { background: var(--fill2); }
