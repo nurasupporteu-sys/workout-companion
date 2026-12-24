@@ -186,7 +186,8 @@ sup { font-size: 10px; color: var(--danger); }
 .meal-sum small b { font-weight: 650; font-variant-numeric: tabular-nums; }
 .meal-sum .mp { color: var(--p); } .meal-sum .mf { color: var(--f); } .meal-sum .mc { color: var(--c); }
 .meal-sum small { font-size: 12px; white-space: nowrap; }
-.entry-g { color: var(--muted); font-size: 14px; white-space: nowrap; }
+.entry-g { color: var(--muted); font-size: 14px; white-space: nowrap; text-align: right; }
+.entry-g small { display: block; font-size: 12px; opacity: .8; }
 .entry-k { font-weight: 700; min-width: 46px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tag { font-style: normal; font-size: 11px; background: var(--fill2); color: var(--muted); padding: 1px 7px; border-radius: 999px; vertical-align: 1px; }
 
@@ -264,8 +265,20 @@ i.ok { background: var(--ok); } i.under { background: var(--accent); } i.over { 
 .est input[type=checkbox] { width: 22px; height: 22px; flex: none; -webkit-appearance: checkbox; appearance: auto; padding: 0; }
 .est-name { flex: 1; min-width: 0; }
 .est-name small { display: block; color: var(--muted); font-size: 12px; }
-.est-g { width: 76px; flex: none; text-align: right; }
+.est-g { width: 62px; flex: none; text-align: right; }
 .ing { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.est.off .est-name > span, .est.off .est-name > small, .est.off .est-g { opacity: .45; }
+.est-u { flex: none; width: 34px; text-align: center; font-size: 15px; }
+button.est-u { height: 34px; border-radius: 999px; background: var(--fill); color: var(--accent); font-weight: 650; }
+.est-base { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; padding: 5px 11px 5px 8px; border-radius: 999px; background: var(--fill); color: var(--muted); font-size: 13px; font-weight: 600; transition: background .2s, color .2s; }
+.est-base svg { width: 14px; height: 14px; }
+.est-base .qa-check, .est-base.on .qa-plus { display: none; }
+.est-base.on .qa-check { display: block; }
+.est-base.on { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.pc-one { display: flex; align-items: center; gap: 8px; margin: 10px 4px; font-size: 15px; }
+.pc-one > span:first-child { flex: 1; }
+.pc-one small, .ing small { display: block; color: var(--muted); font-size: 12px; }
+.pc-one input { width: 84px; flex: none; text-align: right; }
 .ing > span:first-child { flex: 1; min-width: 0; }
 .ing input { width: 76px; text-align: right; }
 

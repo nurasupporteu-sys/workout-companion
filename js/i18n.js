@@ -9,6 +9,16 @@ export const LANG = (() => {
 export const isEn = LANG === 'en';
 
 const D = {
+  // ---------- Штуки и своя база ----------
+  'Граммы': 'Grams', 'Штуки': 'Pieces', 'Сколько съели, шт': 'How many, pc', 'Вес одной штуки': 'Weight of one piece',
+  'Запомнится для этого продукта': 'Will be remembered for this food', 'Укажите вес одной штуки — калории посчитаются': 'Enter the weight of one piece to get calories',
+  'Введите, сколько штук': 'Enter how many pieces', 'Введите вес одной штуки': 'Enter the weight of one piece',
+  'Вес одной штуки, г (если считаете штуками)': 'Weight of one piece, g (if you count pieces)', 'Напр. 60': 'E.g. 60',
+  'Сколько штук получилось (если считаете штуками)': 'How many pieces it made (if you count pieces)', 'Напр. 12 сырников': 'E.g. 12 pancakes',
+  'В базу': 'Save to my foods', 'Уже в базе': 'Already in my foods', 'Добавлено (≈), в базу:': 'Added (≈), saved to my foods:', 'Количество': 'Amount', 'Граммы или штуки': 'Grams or pieces',
+  'Поправьте количество, если знаете точнее — КБЖУ пересчитается.': 'Adjust the amount if you know better — macros will recalculate.',
+  'Отметьте хотя бы одно блюдо и укажите количество': 'Mark at least one dish and enter the amount',
+  'Сюда попадают продукты с фото этикеток, по штрих-коду, из оценок Gemini и добавленные вручную.': 'Foods from label photos, barcodes, Gemini estimates and manual entry land here.',
   // ---------- Сбои, отмена, восстановление ----------
   'Остановить': 'Stop',
   'Ответ оборвался': 'The answer was cut off', 'Ответ остановлен': 'Answer stopped',
@@ -357,7 +367,7 @@ const FOOD_NAMES = {
   'Свиная шея (сырая)': 'Pork neck (raw)', 'Свиной фарш (сырой)': 'Ground pork (raw)', 'Сало': 'Salo (pork fat)', 'Бекон': 'Bacon', 'Ветчина': 'Ham',
   'Сосиски / párky': 'Sausages / párky', 'Колбаса варёная': 'Bologna sausage', 'Салями': 'Salami', 'Печень куриная (сырая)': 'Chicken liver (raw)',
   'Лосось (сырой)': 'Salmon (raw)', 'Тунец в собственном соку': 'Tuna in water', 'Треска (сырая)': 'Cod (raw)', 'Хек (сырой)': 'Hake (raw)', 'Скумбрия (сырая)': 'Mackerel (raw)',
-  'Сельдь солёная': 'Salted herring', 'Креветки (варёные)': 'Shrimp (cooked)', 'Яйцо куриное (1 шт ≈ 55 г)': 'Egg (1 pc ≈ 55 g)', 'Яичный белок': 'Egg white',
+  'Сельдь солёная': 'Salted herring', 'Креветки (варёные)': 'Shrimp (cooked)', 'Яйцо куриное (1 шт ≈ 55 г)': 'Egg (1 pc ≈ 55 g)', 'Яйцо куриное': 'Egg', 'Яичный белок': 'Egg white',
   'Молоко 1,5%': 'Milk 1.5%', 'Молоко 2,5%': 'Milk 2.5%', 'Молоко 3,5%': 'Milk 3.5%', 'Кефир 1%': 'Kefir 1%', 'Кефир 2,5%': 'Kefir 2.5%', 'Ряженка 4%': 'Ryazhenka 4%',
   'Йогурт греческий 0%': 'Greek yogurt 0%', 'Йогурт греческий 5%': 'Greek yogurt 5%', 'Йогурт натуральный 3%': 'Plain yogurt 3%',
   'Творог 0–1% / tvaroh nízkotučný': 'Cottage cheese 0–1% / tvaroh nízkotučný', 'Творог 5%': 'Cottage cheese 5%', 'Tvaroh polotučný': 'Tvaroh polotučný',
@@ -381,7 +391,7 @@ const FOOD_NAMES = {
 };
 
 // Тексты, которые переводятся, только если занимают элемент целиком (буквы-сокращения)
-const EXACT = { 'О': 'F', 'о': 'f', 'Б': 'P', 'Ж': 'F', 'У': 'C', 'г': 'g', 'с': 's', 'т': 't' };
+const EXACT = { 'О': 'F', 'о': 'f', 'Б': 'P', 'Ж': 'F', 'У': 'C', 'г': 'g', 'с': 's', 'т': 't', 'шт': 'pc' };
 
 // Тексты, которые на экране остаются как есть: названия продуктов, дни программы и заметки.
 // Они идут в словарь как «перевод в самих себя», чтобы отдельные слова внутри не переводились.
@@ -411,7 +421,7 @@ export function tr(s) {
     })
     // Б/Ж/У перед числом → P/F/C; единицы после числа
     .replace(new RegExp(`(?<![${CYR}])([БЖУ])(?=:|\\s*[\\d−-])`, 'g'), (m) => ({ Б: 'P', Ж: 'F', У: 'C' }[m]))
-    .replace(new RegExp(`(\\d)(\\s?)(г|с|т|ч|мин|м)(?![${CYR}])`, 'g'), (m, d, sp, u) => d + sp + ({ г: 'g', с: 's', т: 't', ч: 'h', мин: 'min', м: 'm' }[u]))
+    .replace(new RegExp(`(\\d)(\\s?)(шт|г|с|т|ч|мин|м)(?![${CYR}])`, 'g'), (m, d, sp, u) => d + sp + ({ шт: 'pc', г: 'g', с: 's', т: 't', ч: 'h', мин: 'min', м: 'm' }[u]))
     .replace(/«/g, '“').replace(/»/g, '”')
     .replace(/\u0000(\d+)\u0000/g, (_, i) => kept[i]);
 }

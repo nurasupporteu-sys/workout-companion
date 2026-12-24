@@ -3,7 +3,7 @@
 // создавать шаблоны тренировок из программы, менять цели.
 import { state, save, saveNow } from './store.js';
 import { isEn, trName } from './i18n.js';
-import { MEALS, addEntryOn, foodById, searchFoods, saveFood, dayTotals } from './nutrition.js';
+import { MEALS, addEntryOn, foodById, searchFoods, saveFood, dayTotals, unitOf, pieces, portion } from './nutrition.js';
 import { setWeight, latestWeight, GOAL_LIMITS } from './more.js';
 import { allExercises, exById, daysOf, WD } from './strength.js';
 import { MUSCLE_GROUPS } from './exercises.js';
@@ -24,7 +24,7 @@ export const TOOLS = [
   },
   {
     name: 'search_foods',
-    description: 'Поиск продукта в базе приложения (встроенная база + продукты пользователя). Возвращает food_id и КБЖУ на 100 г.',
+    description: 'Поиск продукта в базе приложения (встроенная база + продукты пользователя). Возвращает food_id, КБЖУ на 100 г и вес одной штуки piece_g, если он известен.',
     parameters: { type: 'OBJECT', properties: { query: S('Название продукта (по-русски, украински или чешски)') }, required: ['query'] },
   },
   {
@@ -42,13 +42,15 @@ export const TOOLS = [
               meal: MEAL,
               food_id: S('id из search_foods'),
               name: S('Название, если нет food_id'),
-              grams: N('Сколько граммов съедено'),
+              grams: N('Сколько граммов съедено (всего)'),
+              pieces: N('Сколько штук, если еду считают штуками. Граммы тогда можно не указывать, если у продукта есть piece_g'),
+              piece_g: N('Вес одной штуки в граммах, если его нет у продукта'),
               kcal_per100: N('Ккал на 100 г, если нет food_id'),
               protein_per100: N('Белки на 100 г'),
               fat_per100: N('Жиры на 100 г'),
               carbs_per100: N('Углеводы на 100 г'),
             },
-            required: ['meal', 'grams'],
+            required: ['meal'],
           },
         },
       },
@@ -66,7 +68,7 @@ export const TOOLS = [
           type: 'ARRAY',
           items: {
             type: 'OBJECT',
-            properties: { entry_id: S('id записи'), meal: MEAL, grams: N('Новые граммы'), new_date: S('Новая дата YYYY-MM-DD') },
+            properties: { entry_id: S('id записи'), meal: MEAL, grams: N('Новые граммы'), pieces: N('Новое число штук (вместо граммов)'), new_date: S('Новая дата YYYY-MM-DD') },
             required: ['entry_id'],
           },
         },
@@ -84,7 +86,7 @@ export const TOOLS = [
     description: 'Сохранить продукт в базу пользователя (КБЖУ на 100 г), чтобы потом находить поиском.',
     parameters: {
       type: 'OBJECT',
-      properties: { name: S('Название'), kcal: N('Ккал на 100 г'), protein: N('Белки на 100 г'), fat: N('Жиры на 100 г'), carbs: N('Углеводы на 100 г') },
+      properties: { name: S('Название'), kcal: N('Ккал на 100 г'), protein: N('Белки на 100 г'), fat: N('Жиры на 100 г'), carbs: N('Углеводы на 100 г'), piece_g: N('Вес одной штуки в граммах, если продукт считают штуками') },
       required: ['name', 'kcal', 'protein', 'fat', 'carbs'],
     },
   },
@@ -180,7 +182,7 @@ const HANDLERS = {
         goal: { kcal: p.kcal, protein: p.p, fat: p.f, carbs: p.c },
         totals: { kcal: r0(t.kcal), protein: r0(t.p), fat: r0(t.f), carbs: r0(t.c) },
         entries: (state.diary[d] || []).map((e) => ({
-          entry_id: e.id, meal: e.meal, name: e.name, grams: r1(e.g), kcal: r0(e.kcal),
+          entry_id: e.id, meal: e.meal, name: e.name, grams: r1(e.g), ...(pieces(e.g, e.unitG) ? { pieces: pieces(e.g, e.unitG) } : {}), kcal: r0(e.kcal),
           protein: r1(e.p), fat: r1(e.f), carbs: r1(e.c), added_at: hhmm(e.t), approximate: !!e.approx,
         })),
       },
@@ -188,25 +190,27 @@ const HANDLERS = {
   },
 
   search_foods({ query }) {
-    return { result: { foods: searchFoods(query || '').slice(0, 8).map((f) => ({ food_id: f.id, name: f.name, per100g: per100(f), own: f.src !== 'base' })) } };
+    return { result: { foods: searchFoods(query || '').slice(0, 8).map((f) => ({ food_id: f.id, name: f.name, per100g: per100(f), ...(unitOf(f) ? { piece_g: unitOf(f) } : {}), own: f.src !== 'base' })) } };
   },
 
   add_food_entries({ date, entries }) {
     const d = validDate(date), actions = [], added = [], errors = [];
     for (const it of entries || []) {
-      const g = num(it.grams);
+      let food = it.food_id ? foodById(it.food_id) : null, approx = false;
+      const n = num(it.pieces), u = n > 0 ? num(it.piece_g) || (num(it.grams) > 0 ? num(it.grams) / n : unitOf(food)) : 0;
+      if (n > 0 && !u) { errors.push(`${it.name || it.food_id}: неизвестен вес штуки — передай piece_g или grams`); continue; }
+      const g = u ? n * u : num(it.grams);
       const meal = MEAL_KEYS.includes(it.meal) ? it.meal : 'snack';
       if (g <= 0 || g > LIMIT_G) { errors.push(`${it.name || it.food_id}: неправдоподобные граммы`); continue; }
-      let food = it.food_id ? foodById(it.food_id) : null, approx = false;
       if (!food) {
         if (!it.name || it.kcal_per100 == null) { errors.push(`${it.name || it.food_id}: нет продукта в базе и нет КБЖУ`); continue; }
         const pos = (v, max) => Math.min(max, Math.max(0, num(v)));
         food = { id: 'ai', name: it.name, kcal: pos(it.kcal_per100, 950), p: pos(it.protein_per100, 100), f: pos(it.fat_per100, 100), c: pos(it.carbs_per100, 100) };
         approx = true;
       }
-      const e = addEntryOn(d, meal, food, g, approx ? { approx: true } : {});
+      const e = addEntryOn(d, meal, food, g, { ...(approx ? { approx: true } : {}), ...(u ? { unitG: u } : {}) });
       added.push({ entry_id: e.id, name: e.name, grams: g, kcal: r0(e.kcal) });
-      actions.push(`${mealName(meal)}: ${e.name}, ${r0(g)} г — ${r0(e.kcal)} ккал${approx ? ' (≈)' : ''}`);
+      actions.push(`${mealName(meal)}: ${e.name}, ${portion(g, u)} — ${r0(e.kcal)} ккал${approx ? ' (≈)' : ''}`);
     }
     return { result: { added, errors, day_totals_kcal: r0(dayTotals(d).kcal) }, actions };
   },
@@ -219,14 +223,17 @@ const HANDLERS = {
       if (!e) { errors.push(`нет записи ${ch.entry_id}`); continue; }
       const parts = [];
       if (ch.meal && MEAL_KEYS.includes(ch.meal) && ch.meal !== e.meal) { parts.push(`→ ${mealName(ch.meal)}`); e.meal = ch.meal; }
-      if (num(ch.grams) > 0 && num(ch.grams) <= LIMIT_G && num(ch.grams) !== e.g) {
-        const g = num(ch.grams);
+      const one = num(ch.pieces) > 0 ? e.unitG || unitOf(foodById(e.foodId)) : 0;
+      if (num(ch.pieces) > 0 && !one) errors.push(`${e.name}: неизвестен вес штуки — передай grams`);
+      const g = one ? num(ch.pieces) * one : num(ch.grams);
+      if (g > 0 && g <= LIMIT_G && (g !== e.g || one)) {
+        if (one) e.unitG = one;
         if (e.g > 0) {
           const k = g / e.g;
           e.kcal *= k; e.p *= k; e.f *= k; e.c *= k;
         }
         e.g = g;
-        parts.push(`${r0(e.g)} г`);
+        parts.push(portion(e.g, e.unitG));
       }
       if (ch.new_date && !isDate(ch.new_date)) errors.push(`неверная дата ${ch.new_date}`);
       else if (ch.new_date && ch.new_date !== d) {
@@ -249,9 +256,9 @@ const HANDLERS = {
     return { result: { deleted: gone.length }, actions: gone.map((e) => `Удалено: ${e.name}, ${r0(e.g)} г`) };
   },
 
-  save_food_product({ name, kcal, protein, fat, carbs }) {
+  save_food_product({ name, kcal, protein, fat, carbs, piece_g }) {
     const existing = Object.values(state.foods).find((f) => norm(f.name) === norm(name));
-    const f = saveFood({ id: existing && existing.id, name, kcal, p: protein, f: fat, c: carbs, src: 'user' });
+    const f = saveFood({ id: existing && existing.id, name, kcal, p: protein, f: fat, c: carbs, src: 'user', unitG: num(piece_g) || (existing && existing.unitG) });
     return { result: { food_id: f.id }, actions: [`Продукт в базе: ${f.name} (${r0(f.kcal)} ккал/100 г)`] };
   },
 
@@ -453,7 +460,7 @@ export function systemPrompt(contextText) {
 Сейчас ${todayKey(now)} (${wd}), ${now.toTimeString().slice(0, 5)}.
 
 Ты можешь не только советовать, но и работать с данными приложения через функции:
-- Когда пользователь просит записать еду: найди продукт через search_foods и запиши через add_food_entries с food_id. Если в базе нет — оцени КБЖУ на 100 г сам и передай name и *_per100. Граммы не указаны — возьми типичную порцию и скажи об этом.
+- Когда пользователь просит записать еду: найди продукт через search_foods и запиши через add_food_entries с food_id. Если в базе нет — оцени КБЖУ на 100 г сам и передай name и *_per100. Граммы не указаны — возьми типичную порцию и скажи об этом. Если названо число штук («2 яйца») — передай pieces, а вес штуки — из piece_g продукта или свой.
 - Приёмы пищи: breakfast — завтрак, lunch — обед, dinner — ужин, snack — перекус. Если приём не назван — выбери по времени суток.
 - Чтобы переложить записи по приёмам (например, всё записано в завтрак), сначала вызови get_diary, затем update_diary_entries. Учитывай added_at (время добавления) и тип еды. Если неясно — спроси.
 - Программу тренировок, которую присылает пользователь, заноси через create_workout_template — по одному шаблону на день. Отдых в секундах, суперсеты через superset_with_previous, дни недели — через weekdays.
