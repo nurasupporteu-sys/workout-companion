@@ -97,7 +97,7 @@ export function saveFood(data) {
   };
   if (data.barcode) food.barcode = data.barcode;
   if (data.servingG) food.servingG = num(data.servingG);
-  if (num(data.unitG) > 0) food.unitG = r1(num(data.unitG));
+  if (num(data.unitG) > 0) food.unitG = r2(num(data.unitG));
   if (data.recipe) food.recipe = data.recipe;
   state.foods[id] = food;
   save();
@@ -437,8 +437,9 @@ function amountBlock(food, g = 100, u = null) {
         <div class="st-row"><button class="st-btn" data-pcstep="-1" aria-label="Меньше">−</button>
           <input data-n type="text" inputmode="decimal" value="${u ? dec(g / u) : 1}" autocomplete="off" aria-label="Сколько съели, шт">
           <button class="st-btn" data-pcstep="1" aria-label="Больше">+</button></div></div>
-      <label class="pc-one"><span>Вес одной штуки<small>Запомнится для этого продукта</small></span>
-        <input data-u type="text" inputmode="decimal" value="${one ? r1(one) : ''}" placeholder="—" autocomplete="off"><span>г</span></label>
+      ${one ? `<button class="pc-more" data-pcmore>1 шт — ${dec(one)} г</button>` : ''}
+      <label class="pc-one" data-pcone ${one ? 'hidden' : ''}><span>Вес одной штуки<small>Запомнится для этого продукта</small></span>
+        <input data-u type="text" inputmode="decimal" value="${one ? dec(one) : ''}" placeholder="—" autocomplete="off"><span>г</span></label>
     </div>
     <div class="calc-out" data-out></div>`;
 }
@@ -454,6 +455,9 @@ function wireAmount(el, food, u0 = null) {
       : `<b>${r0(v.kcal)}</b> ккал ${byPc ? `<span>${r0(g)} г</span>` : ''}<span>Б: ${fmt1(v.p)}</span><span>Ж: ${fmt1(v.f)}</span><span>У: ${fmt1(v.c)}</span>`;
   };
   [inp, n, one].forEach((x) => { x.addEventListener('input', upd); x.addEventListener('focus', () => x.select()); });
+  // известный вес штуки не мешается на виду: поле открывается нажатием на серую подпись
+  const more = $('[data-pcmore]');
+  more && more.addEventListener('click', () => { more.hidden = true; $('[data-pcone]').hidden = false; });
   el.querySelectorAll('[data-chip]').forEach((b) => b.addEventListener('click', () => { inp.value = b.dataset.chip; upd(); }));
   el.querySelectorAll('[data-pcstep]').forEach((b) => b.addEventListener('click', () => {
     const v = num(n.value), up = +b.dataset.pcstep > 0;
@@ -802,13 +806,24 @@ export function customFood({ data = {}, onSaved, title = 'Свой продук�
       <label class="field"><span>Жиры</span><input data-f="f" inputmode="decimal" value="${data.f != null ? r1(data.f) : ''}"></label>
       <label class="field"><span>Углев.</span><input data-f="c" inputmode="decimal" value="${data.c != null ? r1(data.c) : ''}"></label>
     </div>
-    <label class="field"><span>Вес одной штуки, г (если считаете штуками)</span><input data-f="unitG" inputmode="decimal" value="${unitOf(data) || ''}" placeholder="Напр. 60"></label>
+    <div class="field"><span>Штуки (необязательно)</span>
+      <div class="pc-set"><input data-pn inputmode="decimal" value="${unitOf(data) ? 1 : ''}" placeholder="10" aria-label="Сколько штук"><span>шт весят</span>
+        <input data-pg inputmode="decimal" value="${unitOf(data) ? dec(unitOf(data)) : ''}" placeholder="500" aria-label="Сколько они весят, г"><span>г</span></div>
+      <small class="pc-hint" data-ph></small></div>
     <p class="hint" data-check></p>
     <button class="btn primary block" data-save>Сохранить продукт</button>
     <button class="btn ghost block" data-close>Отмена</button>`, { guard: () => dirty });
   let dirty = false;
   s.el.addEventListener('input', () => { dirty = true; });
   const get = (k) => s.el.querySelector(`[data-f="${k}"]`).value;
+  // можно указать сразу всю упаковку («10 шт весят 500 г») или одну штуку
+  const pn = s.el.querySelector('[data-pn]'), pg = s.el.querySelector('[data-pg]');
+  const one = () => { const n = pn.value.trim() ? num(pn.value) : 1; return n > 0 && num(pg.value) > 0 ? num(pg.value) / n : 0; };
+  const hint = () => {
+    s.el.querySelector('[data-ph]').textContent = one() ? `1 шт — ${dec(one())} г` : 'Например, вся упаковка: сколько в ней штук и сколько она весит';
+  };
+  [pn, pg].forEach((x) => x.addEventListener('input', hint));
+  hint();
   // Проверка: 4·Б + 9·Ж + 4·У должно быть близко к калориям — ловит ошибки распознавания
   const check = () => {
     const est = 4 * num(get('p')) + 9 * num(get('f')) + 4 * num(get('c'));
@@ -822,7 +837,8 @@ export function customFood({ data = {}, onSaved, title = 'Свой продук�
   s.el.querySelector('[data-save]').addEventListener('click', () => {
     if (!get('name').trim()) return toast('Введите название');
     if (num(get('kcal')) <= 0 && num(get('p')) + num(get('f')) + num(get('c')) <= 0) return toast('Введите КБЖУ');
-    const f = saveFood({ ...data, name: get('name'), kcal: get('kcal'), p: get('p'), f: get('f'), c: get('c'), unitG: get('unitG'),
+    if (!one() && (num(pn.value) > 1 || pg.value.trim())) return toast('Укажите и число штук, и их вес');
+    const f = saveFood({ ...data, name: get('name'), kcal: get('kcal'), p: get('p'), f: get('f'), c: get('c'), unitG: one(),
       // цифры оценки поправили вручную — это уже не «≈»
       src: data.src === 'ai' && ['kcal', 'p', 'f', 'c'].some((k) => num(get(k)) !== r1(num(data[k]))) ? 'user' : data.src || 'user' });
     s.close();
