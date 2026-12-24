@@ -3,7 +3,7 @@
 // создавать шаблоны тренировок из программы, менять цели.
 import { state, save, saveNow } from './store.js';
 import { isEn, trName } from './i18n.js';
-import { MEALS, addEntryOn, foodById, searchFoods, saveFood, dayTotals, unitOf, pieces, portion } from './nutrition.js';
+import { MEALS, addEntryOn, foodById, searchFoods, saveFood, dayTotals, unitOf, sizeOf, sizeData, pieces, portion } from './nutrition.js';
 import { setWeight, latestWeight, GOAL_LIMITS } from './more.js';
 import { allExercises, exById, daysOf, WD } from './strength.js';
 import { MUSCLE_GROUPS } from './exercises.js';
@@ -16,6 +16,8 @@ const N = (description) => ({ type: 'NUMBER', description });
 const DATE = S('Дата в формате YYYY-MM-DD. Если не указана — сегодня.');
 const MEAL = S('Приём пищи', { enum: MEAL_KEYS });
 
+const UNIT = { type: 'STRING', enum: ['штука', 'порция'], description: 'Что весит piece_g: штука или порция' };
+const kindOf = (t) => (t === 'порция' ? 'por' : 'pc');
 export const TOOLS = [
   {
     name: 'get_diary',
@@ -24,7 +26,7 @@ export const TOOLS = [
   },
   {
     name: 'search_foods',
-    description: 'Поиск продукта в базе приложения (встроенная база + продукты пользователя). Возвращает food_id, КБЖУ на 100 г и вес одной штуки piece_g, если он известен.',
+    description: 'Поиск продукта в базе приложения (встроенная база + продукты пользователя). Возвращает food_id, КБЖУ на 100 г и вес одной штуки или порции piece_g (piece_unit — штука или порция), если он известен.',
     parameters: { type: 'OBJECT', properties: { query: S('Название продукта (по-русски, украински или чешски)') }, required: ['query'] },
   },
   {
@@ -43,8 +45,9 @@ export const TOOLS = [
               food_id: S('id из search_foods'),
               name: S('Название, если нет food_id'),
               grams: N('Сколько граммов съедено (всего)'),
-              pieces: N('Сколько штук, если еду считают штуками. Граммы тогда можно не указывать, если у продукта есть piece_g'),
-              piece_g: N('Вес одной штуки в граммах, если его нет у продукта'),
+              pieces: N('Сколько штук или порций, если еду считают ими. Граммы тогда можно не указывать, если у продукта есть piece_g'),
+              piece_g: N('Вес одной штуки или порции в граммах, если его нет у продукта'),
+              piece_unit: UNIT,
               kcal_per100: N('Ккал на 100 г, если нет food_id'),
               protein_per100: N('Белки на 100 г'),
               fat_per100: N('Жиры на 100 г'),
@@ -68,7 +71,7 @@ export const TOOLS = [
           type: 'ARRAY',
           items: {
             type: 'OBJECT',
-            properties: { entry_id: S('id записи'), meal: MEAL, grams: N('Новые граммы'), pieces: N('Новое число штук (вместо граммов)'), new_date: S('Новая дата YYYY-MM-DD') },
+            properties: { entry_id: S('id записи'), meal: MEAL, grams: N('Новые граммы'), pieces: N('Новое число штук или порций (вместо граммов)'), new_date: S('Новая дата YYYY-MM-DD') },
             required: ['entry_id'],
           },
         },
@@ -86,7 +89,7 @@ export const TOOLS = [
     description: 'Сохранить продукт в базу пользователя (КБЖУ на 100 г), чтобы потом находить поиском.',
     parameters: {
       type: 'OBJECT',
-      properties: { name: S('Название'), kcal: N('Ккал на 100 г'), protein: N('Белки на 100 г'), fat: N('Жиры на 100 г'), carbs: N('Углеводы на 100 г'), piece_g: N('Вес одной штуки в граммах, если продукт считают штуками') },
+      properties: { name: S('Название'), kcal: N('Ккал на 100 г'), protein: N('Белки на 100 г'), fat: N('Жиры на 100 г'), carbs: N('Углеводы на 100 г'), piece_g: N('Вес одной штуки или порции в граммах, если продукт считают ими'), piece_unit: UNIT },
       required: ['name', 'kcal', 'protein', 'fat', 'carbs'],
     },
   },
@@ -167,6 +170,7 @@ function findExercise(name) {
   return allExercises().find((e) => words(e.name) === w || (trName(e.name) && words(trName(e.name)) === w));
 }
 const LIMIT_G = 5000;
+const unitName = (u) => (u.k === 'por' ? 'порция' : 'штука');
 const hhmm = (t) => (t ? new Date(t).toTimeString().slice(0, 5) : null);
 const per100 = (f) => ({ kcal: r0(f.kcal), p: r1(f.p), f: r1(f.f), c: r1(f.c) });
 const norm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').trim();
@@ -182,7 +186,7 @@ const HANDLERS = {
         goal: { kcal: p.kcal, protein: p.p, fat: p.f, carbs: p.c },
         totals: { kcal: r0(t.kcal), protein: r0(t.p), fat: r0(t.f), carbs: r0(t.c) },
         entries: (state.diary[d] || []).map((e) => ({
-          entry_id: e.id, meal: e.meal, name: e.name, grams: r1(e.g), ...(pieces(e.g, e.unitG) ? { pieces: pieces(e.g, e.unitG) } : {}), kcal: r0(e.kcal),
+          entry_id: e.id, meal: e.meal, name: e.name, grams: r1(e.g), ...(pieces(e.g, sizeOf(e)) ? { pieces: pieces(e.g, sizeOf(e)), piece_unit: unitName(sizeOf(e)) } : {}), kcal: r0(e.kcal),
           protein: r1(e.p), fat: r1(e.f), carbs: r1(e.c), added_at: hhmm(e.t), approximate: !!e.approx,
         })),
       },
@@ -190,16 +194,18 @@ const HANDLERS = {
   },
 
   search_foods({ query }) {
-    return { result: { foods: searchFoods(query || '').slice(0, 8).map((f) => ({ food_id: f.id, name: f.name, per100g: per100(f), ...(unitOf(f) ? { piece_g: unitOf(f) } : {}), own: f.src !== 'base' })) } };
+    return { result: { foods: searchFoods(query || '').slice(0, 8).map((f) => ({ food_id: f.id, name: f.name, per100g: per100(f), ...(unitOf(f) ? { piece_g: unitOf(f).g, piece_unit: unitName(unitOf(f)) } : {}), own: f.src !== 'base' })) } };
   },
 
   add_food_entries({ date, entries }) {
     const d = validDate(date), actions = [], added = [], errors = [];
     for (const it of entries || []) {
       let food = it.food_id ? foodById(it.food_id) : null, approx = false;
-      const n = num(it.pieces), u = n > 0 ? num(it.piece_g) || (num(it.grams) > 0 ? num(it.grams) / n : unitOf(food)) : 0;
+      const n = num(it.pieces), known = unitOf(food);
+      const own = num(it.piece_g) || (n > 0 && num(it.grams) > 0 ? num(it.grams) / n : 0);
+      const u = !(n > 0) ? null : own ? { g: own, k: it.piece_unit ? kindOf(it.piece_unit) : known ? known.k : 'pc' } : known;
       if (n > 0 && !u) { errors.push(`${it.name || it.food_id}: неизвестен вес штуки — передай piece_g или grams`); continue; }
-      const g = u ? n * u : num(it.grams);
+      const g = u ? n * u.g : num(it.grams);
       const meal = MEAL_KEYS.includes(it.meal) ? it.meal : 'snack';
       if (g <= 0 || g > LIMIT_G) { errors.push(`${it.name || it.food_id}: неправдоподобные граммы`); continue; }
       if (!food) {
@@ -208,7 +214,7 @@ const HANDLERS = {
         food = { id: 'ai', name: it.name, kcal: pos(it.kcal_per100, 950), p: pos(it.protein_per100, 100), f: pos(it.fat_per100, 100), c: pos(it.carbs_per100, 100) };
         approx = true;
       }
-      const e = addEntryOn(d, meal, food, g, { ...(approx ? { approx: true } : {}), ...(u ? { unitG: u } : {}) });
+      const e = addEntryOn(d, meal, food, g, { ...(approx ? { approx: true } : {}), ...sizeData(u) });
       added.push({ entry_id: e.id, name: e.name, grams: g, kcal: r0(e.kcal) });
       actions.push(`${mealName(meal)}: ${e.name}, ${portion(g, u)} — ${r0(e.kcal)} ккал${approx ? ' (≈)' : ''}`);
     }
@@ -223,17 +229,17 @@ const HANDLERS = {
       if (!e) { errors.push(`нет записи ${ch.entry_id}`); continue; }
       const parts = [];
       if (ch.meal && MEAL_KEYS.includes(ch.meal) && ch.meal !== e.meal) { parts.push(`→ ${mealName(ch.meal)}`); e.meal = ch.meal; }
-      const one = num(ch.pieces) > 0 ? e.unitG || unitOf(foodById(e.foodId)) : 0;
+      const one = num(ch.pieces) > 0 ? sizeOf(e) || unitOf(foodById(e.foodId)) : null;
       if (num(ch.pieces) > 0 && !one) errors.push(`${e.name}: неизвестен вес штуки — передай grams`);
-      const g = one ? num(ch.pieces) * one : num(ch.grams);
+      const g = one ? num(ch.pieces) * one.g : num(ch.grams);
       if (g > 0 && g <= LIMIT_G && (g !== e.g || one)) {
-        if (one) e.unitG = one;
+        if (one) Object.assign(e, sizeData(one));
         if (e.g > 0) {
           const k = g / e.g;
           e.kcal *= k; e.p *= k; e.f *= k; e.c *= k;
         }
         e.g = g;
-        parts.push(portion(e.g, e.unitG));
+        parts.push(portion(e.g, sizeOf(e)));
       }
       if (ch.new_date && !isDate(ch.new_date)) errors.push(`неверная дата ${ch.new_date}`);
       else if (ch.new_date && ch.new_date !== d) {
@@ -256,9 +262,9 @@ const HANDLERS = {
     return { result: { deleted: gone.length }, actions: gone.map((e) => `Удалено: ${e.name}, ${r0(e.g)} г`) };
   },
 
-  save_food_product({ name, kcal, protein, fat, carbs, piece_g }) {
+  save_food_product({ name, kcal, protein, fat, carbs, piece_g, piece_unit }) {
     const existing = Object.values(state.foods).find((f) => norm(f.name) === norm(name));
-    const f = saveFood({ id: existing && existing.id, name, kcal, p: protein, f: fat, c: carbs, src: 'user', unitG: num(piece_g) || (existing && existing.unitG) });
+    const f = saveFood({ id: existing && existing.id, name, kcal, p: protein, f: fat, c: carbs, src: 'user', ...(num(piece_g) > 0 ? { unitG: num(piece_g), unitK: kindOf(piece_unit) } : sizeData(existing && unitOf(existing))) });
     return { result: { food_id: f.id }, actions: [`Продукт в базе: ${f.name} (${r0(f.kcal)} ккал/100 г)`] };
   },
 

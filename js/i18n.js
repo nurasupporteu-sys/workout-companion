@@ -9,14 +9,15 @@ export const LANG = (() => {
 export const isEn = LANG === 'en';
 
 const D = {
-  // ---------- Штуки и своя база ----------
-  'Граммы': 'Grams', 'Штуки': 'Pieces', 'Сколько съели, шт': 'How many, pc', 'Вес одной штуки': 'Weight of one piece',
-  'Запомнится для этого продукта': 'Will be remembered for this food', 'Укажите вес одной штуки — калории посчитаются': 'Enter the weight of one piece to get calories',
-  'Введите, сколько штук': 'Enter how many pieces', 'Введите вес одной штуки': 'Enter the weight of one piece',
-  'Штуки (необязательно)': 'Pieces (optional)', 'шт весят': 'pcs weigh', 'Сколько штук': 'How many pieces', 'Сколько они весят, г': 'How much they weigh, g',
-  'Например, вся упаковка: сколько в ней штук и сколько она весит': 'For example, the whole pack: how many pieces it has and how much it weighs',
-  'Укажите и число штук, и их вес': 'Enter both the number of pieces and their weight',
-  'Сколько штук получилось (если считаете штуками)': 'How many pieces it made (if you count pieces)', 'Напр. 12 сырников': 'E.g. 12 pancakes',
+  // ---------- Штуки, порции и своя база ----------
+  'Граммы': 'Grams', 'Штуки': 'Pieces', 'Порции': 'Servings', 'Штука': 'Piece', 'Порция': 'Serving', 'Штук': 'Pieces', 'Порций': 'Servings',
+  'штука': 'piece', 'порция': 'serving', 'порции': 'servings', 'порций': 'servings', 'порц.': 'srv.', 'порц. весят': 'servings weigh', 'шт весят': 'pcs weigh',
+  'Сколько съели, шт': 'How many, pc', 'Сколько съели порций': 'How many servings', 'Введите количество': 'Enter the amount',
+  'Размер порции': 'Serving size', 'Убрать размер': 'Remove size', 'Размер сохранён': 'Size saved', 'Размер убран': 'Size removed', 'Укажите вес': 'Enter the weight',
+  'Штука или порция (необязательно)': 'Piece or serving (optional)', 'Сколько они весят, г': 'How much they weigh, g',
+  'Можно сразу всю упаковку: 10 и 500 г': 'You can enter the whole pack: 10 and 500 g', 'Укажите и количество, и вес': 'Enter both the amount and the weight',
+  'Сколько получилось (необязательно)': 'How many it made (optional)', 'Сколько получилось': 'How many it made', 'Единица: граммы, штуки или порции': 'Unit: grams, pieces or servings',
+  'В базу:': 'Saving:',
   'В базу': 'Save to my foods', 'Уже в базе': 'Already in my foods', 'Добавлено (≈), в базу:': 'Added (≈), saved to my foods:', 'Количество': 'Amount', 'Граммы или штуки': 'Grams or pieces',
   'Поправьте количество, если знаете точнее — КБЖУ пересчитается.': 'Adjust the amount if you know better — macros will recalculate.',
   'Отметьте хотя бы одно блюдо и укажите количество': 'Mark at least one dish and enter the amount',

@@ -268,22 +268,24 @@ i.ok { background: var(--ok); } i.under { background: var(--accent); } i.over { 
 .est-g { width: 62px; flex: none; text-align: right; }
 .ing { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .est.off .est-name > span, .est.off .est-name > small, .est.off .est-g { opacity: .45; }
-.est-u { flex: none; width: 34px; text-align: center; font-size: 15px; }
-button.est-u { height: 34px; border-radius: 999px; background: var(--fill); color: var(--accent); font-weight: 650; }
+.est-u { flex: none; min-width: 34px; text-align: center; font-size: 15px; }
+button.est-u { height: 34px; padding: 0 7px; border-radius: 999px; background: var(--fill); color: var(--accent); font-weight: 650; }
 .est-base { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; padding: 5px 11px 5px 8px; border-radius: 999px; background: var(--fill); color: var(--muted); font-size: 13px; font-weight: 600; transition: background .2s, color .2s; }
 .est-base svg { width: 14px; height: 14px; }
 .est-base .qa-check, .est-base.on .qa-plus { display: none; }
 .est-base.on .qa-check { display: block; }
 .est-base.on { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
-.pc-more { display: block; margin: 2px auto 6px; padding: 6px 14px; font-size: 12.5px; color: var(--muted); }
+.pc-more { margin: 2px 0 8px; text-align: center; font-size: 12.5px; color: var(--muted); }
 .pc-set { display: flex; align-items: center; gap: 8px; }
 .pc-set input { flex: 1; min-width: 0; text-align: center; }
 .pc-set span { flex: none; font-size: 15px; }
 .pc-hint { display: block; margin: 5px 4px 0; font-size: 12px; color: var(--muted); }
-.pc-one { display: flex; align-items: center; gap: 8px; margin: 10px 4px; font-size: 15px; }
-.pc-one > span:first-child { flex: 1; }
-.pc-one small, .ing small { display: block; color: var(--muted); font-size: 12px; }
-.pc-one input { width: 84px; flex: none; text-align: right; }
+.ing small { display: block; color: var(--muted); font-size: 12px; }
+.pc-set .seg { flex: 1.6; margin: 0; }
+.size-box .seg { margin-bottom: 8px; }
+.amt-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.amt-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 22px; }
+.amt-head .icon-btn { flex: none; }
 .ing > span:first-child { flex: 1; min-width: 0; }
 .ing input { width: 76px; text-align: right; }
 

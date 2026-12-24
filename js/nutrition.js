@@ -45,40 +45,111 @@ export function addEntryOn(dateKey, meal, food, g, extra = {}) {
   return e;
 }
 function addEntry(meal, food, g, u) {
-  return addEntryOn(day, meal, food, g, u ? { unitG: u } : {});
+  return addEntryOn(day, meal, food, g, sizeData(u));
 }
 
-// ---------- Штуки ----------
-// Граммы — всегда основа расчёта. Штуки — способ их ввести: вес одной штуки (unitG) лежит в продукте,
-// для встроенной базы свой вес хранится в настройках, а в записи — только если её ввели штуками.
+// ---------- Размер: штука или порция ----------
+// Граммы — всегда основа расчёта. Размер { g: вес, k: 'pc' | 'por' } — способ их ввести. Он лежит в продукте
+// (unitG, unitK; порция с упаковки — servingG), у встроенной базы — в настройках (0 — убран),
+// а в записи — только если её ввели штуками или порциями.
+const size = (g, k) => (num(g) > 0 ? { g: num(g), k: k === 'por' ? 'por' : 'pc' } : null);
 export function unitOf(food) {
-  if (!food) return 0;
-  return num((state.settings.pieceG || {})[food.id]) || num(food.unitG);
+  if (!food) return null;
+  const own = (state.settings.pieceG || {})[food.id];
+  if (own != null) return typeof own === 'object' ? size(own.g, own.k) : size(own);
+  return size(food.unitG, food.unitK) || size(food.servingG, 'por');
 }
-const near = (n, step) => Math.abs(n / step - Math.round(n / step)) * step < 0.02;
+export const sizeOf = (e) => size(e.unitG, e.unitK);
+export const sizeData = (u) => (u ? { unitG: u.g, unitK: u.k } : {});
+export function setSize(food, u) {
+  if (BASE_FOODS.some((f) => f.id === food.id)) (state.settings.pieceG ||= {})[food.id] = u ? { g: u.g, k: u.k } : 0;
+  else for (const f of new Set([food, state.foods[food.id] || food])) {
+    delete f.unitG; delete f.unitK; delete f.servingG;
+    Object.assign(f, sizeData(u));
+    if (f.recipe) delete f.recipe.pieces;       // иначе рецепт при сохранении вернул бы прежний вес
+  }
+  save();
+}
+const near = (n, step) => Math.abs(n / step - Math.round(n / step)) * step < 0.006;
 export function pieces(g, u) {
-  const n = u > 0 ? g / u : 0;
+  const n = u ? g / u.g : 0;
   return n > 0 && (near(n, .1) || near(n, .25)) ? r2(n) : 0;       // «1,37 шт» не показываем — тогда только граммы
 }
 const r2 = (n) => Math.round(n * 100) / 100;
 const dec = (n) => (tr('шт') === 'шт' ? String(r2(n)).replace('.', ',') : String(r2(n)));
+function unitWord(n, k) {
+  if (k !== 'por') return 'шт';
+  const a = n % 10, b = n % 100;
+  return !Number.isInteger(n) ? 'порции' : a === 1 && b !== 11 ? 'порция' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? 'порции' : 'порций';
+}
+const countText = (g, u) => { const n = pieces(g, u); return n ? `${dec(n)} ${unitWord(n, u.k)}` : ''; };
 export function portion(g, u) {
-  const n = pieces(g, u);
-  return (n ? `${dec(n)} шт · ` : '') + `${r0(g)} г`;
+  const n = countText(g, u);
+  return (n ? n + ' · ' : '') + `${r0(g)} г`;
 }
-function rememberUnit(food, u) {
-  if (!(u > 0) || u === unitOf(food)) return;
-  if (state.foods[food.id]) state.foods[food.id].unitG = u;
-  else if (BASE_FOODS.some((f) => f.id === food.id)) (state.settings.pieceG ||= {})[food.id] = u;
-  food.src !== 'base' && (food.unitG = u);
-  save();
-}
-// Порция по умолчанию: прошлая, одна штука, порция с упаковки или 100 г
+export const sizeText = (u) => `1 ${unitWord(1, u.k)} — ${dec(u.g)} г`;
+// В разметке строк размер хранится текстом «55:pc»
+const sizeStr = (u) => (u ? `${u.g}:${u.k}` : '');
+const sizeParse = (t) => { const [g, k] = String(t || '').split(':'); return size(g, k); };
+// Количество по умолчанию: прошлое, одна штука или порция, иначе 100 г
 function defPortion(food, g, u) {
   if (g) return { g, u: u || null };
   const one = unitOf(food);
-  // мелочь вроде пельменей по одной не предлагаем, но если вес штуки указали вы сами — считаем штуками
-  return one >= 30 || (one && state.foods[food.id]) ? { g: one, u: one } : { g: food.servingG || 100, u: null };
+  // мелочь вроде пельменей по одной не предлагаем, но если размер указали вы сами — предлагаем его
+  return one && (one.g >= 30 || one.k === 'por' || state.foods[food.id]) ? { g: one.g, u: one } : { g: 100, u: null };
+}
+
+// Поля размера: «штука или порция», сколько их и сколько они весят. Есть в форме продукта и в меню «Размер порции»
+function sizeFields(u, title) {
+  const k = u ? u.k : 'pc';
+  return `<div class="field size-box">${title ? `<span>${title}</span>` : ''}
+    <div class="seg sm" data-sizek><button type="button" data-v="pc" class="${k === 'pc' ? 'on' : ''}">Штука</button><button type="button" data-v="por" class="${k === 'por' ? 'on' : ''}">Порция</button></div>
+    <div class="pc-set"><input data-pn inputmode="decimal" value="1" aria-label="Количество"><span data-pw></span>
+      <input data-pg inputmode="decimal" value="${u ? dec(u.g) : ''}" placeholder="—" aria-label="Сколько они весят, г"><span>г</span></div>
+    <small class="pc-hint" data-ph></small></div>`;
+}
+// Возвращает функцию: размер, null (не указан) или undefined (указан не до конца — подсказка уже показана)
+function wireSize(el) {
+  const $ = (q) => el.querySelector(q), pn = $('[data-pn]'), pg = $('[data-pg]');
+  const kind = () => $('[data-sizek] .on').dataset.v;
+  const get = () => (num(pn.value) > 0 && num(pg.value) > 0 ? size(r2(num(pg.value) / num(pn.value)), kind()) : null);
+  const upd = () => {
+    const u = get();
+    $('[data-pw]').textContent = kind() === 'por' ? 'порц. весят' : 'шт весят';
+    $('[data-ph]').textContent = u && num(pn.value) !== 1 ? sizeText(u) : 'Можно сразу всю упаковку: 10 и 500 г';
+  };
+  [pn, pg].forEach((x) => { x.addEventListener('input', upd); x.addEventListener('focus', () => x.select()); });
+  el.querySelectorAll('[data-sizek] button').forEach((b) => b.addEventListener('click', () => {
+    el.querySelectorAll('[data-sizek] button').forEach((x) => x.classList.toggle('on', x === b));
+    b.dispatchEvent(new Event('input', { bubbles: true }));      // форма считается изменённой
+    upd();
+  }));
+  upd(); segPill(el);
+  return () => {
+    const u = get();
+    if (u) return u;
+    if (!pg.value.trim() && (num(pn.value) === 1 || !pn.value.trim())) return null;
+    toast('Укажите и количество, и вес');
+    return undefined;
+  };
+}
+// Отдельное меню «Размер порции»: onDone получает новый размер или null
+function sizeSheet(name, u, onDone) {
+  const s = sheet(`
+    <h2>Размер порции</h2>
+    <p class="muted small" data-notr>${esc(name)}</p>
+    ${sizeFields(u)}
+    <button class="btn primary block" data-ok>Сохранить</button>
+    ${u ? '<button class="btn danger-text block" data-none>Убрать размер</button>' : ''}`);
+  const get = wireSize(s.el);
+  s.el.querySelector('[data-ok]').addEventListener('click', () => {
+    const v = get();
+    if (v === undefined) return;
+    if (!v && !u) return toast('Укажите вес');
+    s.close(); onDone(v);
+  });
+  const none = s.el.querySelector('[data-none]');
+  none && none.addEventListener('click', () => { s.close(); onDone(null); });
 }
 
 // ---------- Продукты ----------
@@ -96,8 +167,8 @@ export function saveFood(data) {
     src: data.src || 'user',
   };
   if (data.barcode) food.barcode = data.barcode;
-  if (data.servingG) food.servingG = num(data.servingG);
-  if (num(data.unitG) > 0) food.unitG = r2(num(data.unitG));
+  if (num(data.unitG) > 0) Object.assign(food, { unitG: r2(num(data.unitG)), unitK: data.unitK === 'por' ? 'por' : 'pc' });
+  else if (num(data.servingG) > 0) food.servingG = num(data.servingG);
   if (data.recipe) food.recipe = data.recipe;
   state.foods[id] = food;
   save();
@@ -128,11 +199,15 @@ function recentFoods(meal) {
       let f = foodById(e.foodId);
       // оценки Gemini в базе не лежат — собираем их прямо из записи
       if (!f && e.approx) f = Object.values(state.foods).find((x) => x.name === e.name);
-      if (!f && e.approx && e.g > 0) f = { ...(e.unitG ? { unitG: e.unitG } : {}), id: 'ai:' + e.name, name: e.name, src: 'ai', kcal: e.kcal / e.g * 100, p: e.p / e.g * 100, f: e.f / e.g * 100, c: e.c / e.g * 100 };
+      if (!f && e.approx && e.g > 0) f = { ...sizeData(sizeOf(e)), id: 'ai:' + e.name, name: e.name, src: 'ai', kcal: e.kcal / e.g * 100, p: e.p / e.g * 100, f: e.f / e.g * 100, c: e.c / e.g * 100 };
       const k = f ? f.id : e.foodId;
       if (seen.has(k)) continue;
       seen.add(k);
-      if (f) out.push({ food: f, lastG: e.g, lastU: e.unitG });
+      if (f) {
+        // прошлое количество — по нынешнему размеру: вес штуки могли поправить, а сам размер убрать
+        const was = sizeOf(e), now = unitOf(f), same = was && now && was.k === now.k;
+        out.push({ food: f, lastG: same ? e.g / was.g * now.g : e.g, lastU: same ? now : null });
+      }
       if (out.length >= 15) return out;
     }
   }
@@ -280,7 +355,7 @@ export function render(el) {
         ${list.map((e) => `<div class="swipe-row" data-sw="${e.id}"><button class="swipe-del" data-sdel tabindex="-1" aria-label="Удалить">${icon('trash')}</button><button class="entry sw-item" data-entry="${e.id}">
             <span class="entry-name">${esc(e.name)}${e.approx ? ' <em class="tag">≈</em>' : ''}
               <small class="entry-macros"><span>Б: <b class="mp">${fmt1(e.p)}</b></span><span>Ж: <b class="mf">${fmt1(e.f)}</b></span><span>У: <b class="mc">${fmt1(e.c)}</b></span></small></span>
-            <span class="entry-g">${pieces(e.g, e.unitG) ? `${dec(pieces(e.g, e.unitG))} шт<small>${r0(e.g)} г</small>` : `${r0(e.g)} г`}</span>
+            <span class="entry-g">${countText(e.g, sizeOf(e)) ? `${countText(e.g, sizeOf(e))}<small>${r0(e.g)} г</small>` : `${r0(e.g)} г`}</span>
             <span class="entry-k">${r0(e.kcal)}</span>
           </button></div>`).join('')}
         </div></div>
@@ -361,7 +436,7 @@ function yesterdayMeal(meal) {
 function withGrams(e, { g, u }) {
   if (!(e.g > 0)) return e;
   const k = g / e.g;
-  return { ...e, g, unitG: u || undefined, kcal: e.kcal * k, p: e.p * k, f: e.f * k, c: e.c * k };
+  return { ...e, g, unitG: u ? u.g : undefined, unitK: u ? u.k : undefined, kcal: e.kcal * k, p: e.p * k, f: e.f * k, c: e.c * k };
 }
 // Копирует выбранные вчерашние записи в открытый день
 function repeatEntries(items) {
@@ -394,22 +469,22 @@ function openEntry(id) {
   if (!e) return;
   // считаем от самой записи, а не от продукта: его могли с тех пор поправить, а история меняться не должна
   const food = foodById(e.foodId);
-  const per100 = { id: food && food.id, servingG: food && food.servingG, unitG: e.unitG || unitOf(food), ...(e.g > 0
+  const per100 = { ...(e.g > 0
     ? { kcal: (e.kcal / e.g) * 100, p: (e.p / e.g) * 100, f: (e.f / e.g) * 100, c: (e.c / e.g) * 100 }
     : food ? { kcal: food.kcal, p: food.p, f: food.f, c: food.c } : { kcal: 0, p: 0, f: 0, c: 0 }) };
   const s = sheet(`
-    <h2>${esc(e.name)}</h2>
-    ${amountBlock(per100, e.g, e.unitG)}
+    ${amountHead(e.name)}
     <label class="field"><span>Приём пищи</span>
       <select data-meal>${MEALS.map(([k, l]) => `<option value="${k}" ${k === e.meal ? 'selected' : ''}>${l}</option>`).join('')}</select>
     </label>
     <button class="btn primary block" data-save>Сохранить</button>
     <button class="btn danger-text block" data-del>Удалить запись</button>`);
-  const amount = wireAmount(s.el, per100, e.unitG);
+  const amount = wireAmount(s.el, { name: e.name, food: per100, target: food, g: e.g, u: sizeOf(e) });
   s.el.querySelector('[data-save]').addEventListener('click', () => {
     const a = amount();
     if (!a) return;
-    if (a.u) e.unitG = a.u; else delete e.unitG;
+    delete e.unitG; delete e.unitK;
+    Object.assign(e, sizeData(a.u));
     const { g } = a;
     Object.assign(e, { g, meal: s.el.querySelector('[data-meal]').value }, calc(per100, g));
     save(); s.close(); render();
@@ -419,70 +494,72 @@ function openEntry(id) {
   });
 }
 
-// Блок ввода порции с живым пересчётом: граммами или штуками. u — вес штуки, если порция введена штуками
-function amountBlock(food, g = 100, u = null) {
-  const chips = [50, 100, 150, 200, 250, 300];
-  if (food.servingG) chips.unshift(food.servingG);
-  const one = u || unitOf(food);
-  return `
-    <p class="muted small">На 100 г: ${r0(food.kcal)} ккал · Б: ${fmt1(food.p)} · Ж: ${fmt1(food.f)} · У: ${fmt1(food.c)}</p>
-    <div class="seg sm" data-amt><button data-v="g" class="${u ? '' : 'on'}">Граммы</button><button data-v="pc" class="${u ? 'on' : ''}">Штуки</button></div>
-    <div data-box="g" ${u ? 'hidden' : ''}>
-      <label class="field big"><span>Сколько съели, г</span>
-        <input data-g type="text" inputmode="decimal" value="${r1(g)}" autocomplete="off"></label>
-      <div class="chips">${chips.map((c) => `<button class="chip" data-chip="${c}">${c} г</button>`).join('')}</div>
-    </div>
-    <div data-box="pc" ${u ? '' : 'hidden'}>
-      <div class="field big"><span>Сколько съели, шт</span>
-        <div class="st-row"><button class="st-btn" data-pcstep="-1" aria-label="Меньше">−</button>
-          <input data-n type="text" inputmode="decimal" value="${u ? dec(g / u) : 1}" autocomplete="off" aria-label="Сколько съели, шт">
-          <button class="st-btn" data-pcstep="1" aria-label="Больше">+</button></div></div>
-      ${one ? `<button class="pc-more" data-pcmore>1 шт — ${dec(one)} г</button>` : ''}
-      <label class="pc-one" data-pcone ${one ? 'hidden' : ''}><span>Вес одной штуки<small>Запомнится для этого продукта</small></span>
-        <input data-u type="text" inputmode="decimal" value="${one ? dec(one) : ''}" placeholder="—" autocomplete="off"><span>г</span></label>
-    </div>
-    <div class="calc-out" data-out></div>`;
-}
-// Возвращает функцию: { g, u } или null (тогда уже показано, чего не хватает)
-function wireAmount(el, food, u0 = null) {
-  const $ = (q) => el.querySelector(q);
-  const inp = $('[data-g]'), n = $('[data-n]'), one = $('[data-u]'), out = $('[data-out]');
-  let byPc = !!u0;
-  const grams = () => (byPc ? num(n.value) * num(one.value) : num(inp.value));
-  const upd = () => {
-    const g = grams(), v = calc(food, g);
-    out.innerHTML = byPc && !(num(one.value) > 0) ? '<span>Укажите вес одной штуки — калории посчитаются</span>'
-      : `<b>${r0(v.kcal)}</b> ккал ${byPc ? `<span>${r0(g)} г</span>` : ''}<span>Б: ${fmt1(v.p)}</span><span>Ж: ${fmt1(v.f)}</span><span>У: ${fmt1(v.c)}</span>`;
+// Заголовок с «⋯» (размер порции) и ввод количества с живым пересчётом: граммами, а если размер известен —
+// ещё и штуками или порциями. food — КБЖУ на 100 г, target — продукт, чей размер меняет «⋯» (null — только эта запись)
+const amountHead = (name) => `<div class="amt-head"><h2>${esc(name)}</h2><button class="icon-btn sm" data-size aria-label="Размер порции">${icon('more')}</button></div><div data-amount></div>`;
+function wireAmount(el, { name, food, target, g, u, onSize }) {
+  const box = el.querySelector('[data-amount]');
+  const $ = (q) => box.querySelector(q);
+  let one = u || unitOf(target || food), byOne = !!u, grams = g;
+  const draw = () => {
+    box.innerHTML = `
+      <p class="muted small">На 100 г: ${r0(food.kcal)} ккал · Б: ${fmt1(food.p)} · Ж: ${fmt1(food.f)} · У: ${fmt1(food.c)}</p>
+      ${one ? `<div class="seg sm" data-amt><button data-v="g" class="${byOne ? '' : 'on'}">Граммы</button><button data-v="one" class="${byOne ? 'on' : ''}">${one.k === 'por' ? 'Порции' : 'Штуки'}</button></div>` : ''}
+      <div data-box="g" ${byOne ? 'hidden' : ''}>
+        <label class="field big"><span>Сколько съели, г</span>
+          <input data-g type="text" inputmode="decimal" value="${r1(grams)}" autocomplete="off"></label>
+        <div class="chips">${[50, 100, 150, 200, 250, 300].map((c) => `<button class="chip" data-chip="${c}">${c} г</button>`).join('')}</div>
+      </div>
+      ${one ? `<div data-box="one" ${byOne ? '' : 'hidden'}>
+        <div class="field big"><span>${one.k === 'por' ? 'Сколько съели порций' : 'Сколько съели, шт'}</span>
+          <div class="st-row"><button class="st-btn" data-pcstep="-1" aria-label="Меньше">−</button>
+            <input data-n type="text" inputmode="decimal" value="${byOne ? dec(grams / one.g) : 1}" autocomplete="off" aria-label="Количество">
+            <button class="st-btn" data-pcstep="1" aria-label="Больше">+</button></div></div>
+        <p class="pc-more">${sizeText(one)}</p>
+      </div>` : ''}
+      <div class="calc-out" data-out></div>`;
+    const inp = $('[data-g]'), n = $('[data-n]');
+    const upd = () => {
+      grams = byOne ? num(n.value) * one.g : num(inp.value);
+      const v = calc(food, grams);
+      $('[data-out]').innerHTML = `<b>${r0(v.kcal)}</b> ккал ${byOne ? `<span>${r0(grams)} г</span>` : ''}<span>Б: ${fmt1(v.p)}</span><span>Ж: ${fmt1(v.f)}</span><span>У: ${fmt1(v.c)}</span>`;
+    };
+    [inp, n].forEach((x) => { if (x) { x.addEventListener('input', upd); x.addEventListener('focus', () => x.select()); } });
+    box.querySelectorAll('[data-chip]').forEach((b) => b.addEventListener('click', () => { inp.value = b.dataset.chip; upd(); }));
+    box.querySelectorAll('[data-pcstep]').forEach((b) => b.addEventListener('click', () => {
+      const v = num(n.value), up = +b.dataset.pcstep > 0;
+      // ½ → 1 → 2 → 3…; ниже половины кнопкой не опускаемся
+      n.value = dec(up ? (v < 1 ? (v < .5 ? .5 : 1) : v + 1) : (v > 1 ? Math.max(1, v - 1) : .5));
+      vibrate(10); upd();
+    }));
+    box.querySelectorAll('[data-amt] button').forEach((b) => b.addEventListener('click', () => {
+      const to = b.dataset.v === 'one';
+      if (to === byOne) return;
+      if (to) n.value = dec(Math.max(.5, Math.round(num(inp.value) / one.g * 2) / 2));
+      else if (grams > 0) inp.value = r1(grams);
+      byOne = to;
+      box.querySelectorAll('[data-amt] button').forEach((x) => x.classList.toggle('on', x === b));
+      box.querySelectorAll('[data-box]').forEach((x) => { x.hidden = (x.dataset.box === 'one') !== byOne; });
+      upd();
+    }));
+    upd(); segPill(box);
   };
-  [inp, n, one].forEach((x) => { x.addEventListener('input', upd); x.addEventListener('focus', () => x.select()); });
-  // известный вес штуки не мешается на виду: поле открывается нажатием на серую подпись
-  const more = $('[data-pcmore]');
-  more && more.addEventListener('click', () => { more.hidden = true; $('[data-pcone]').hidden = false; });
-  el.querySelectorAll('[data-chip]').forEach((b) => b.addEventListener('click', () => { inp.value = b.dataset.chip; upd(); }));
-  el.querySelectorAll('[data-pcstep]').forEach((b) => b.addEventListener('click', () => {
-    const v = num(n.value), up = +b.dataset.pcstep > 0;
-    // ½ → 1 → 2 → 3…; ниже половины кнопкой не опускаемся
-    n.value = dec(up ? (v < 1 ? (v < .5 ? .5 : 1) : v + 1) : (v > 1 ? Math.max(1, v - 1) : .5));
-    vibrate(10); upd();
+  draw();
+  el.querySelector('[data-size]').addEventListener('click', () => sizeSheet(name, one, (v) => {
+    if (target) { setSize(target, v); onSize && onSize(); }
+    // введённое число штук сохраняется; граммы — тоже, а стандартные 100 г заменяются одной штукой
+    if (!v) byOne = false;
+    else if (byOne) grams = (num($('[data-n]').value) || 1) * v.g;
+    else if (pieces(grams, v) || grams === 100) { byOne = true; grams = pieces(grams, v) ? grams : v.g; }
+    one = v;
+    draw();
+    toast(v ? 'Размер сохранён' : 'Размер убран');
   }));
-  el.querySelectorAll('[data-amt] button').forEach((b) => b.addEventListener('click', () => {
-    const to = b.dataset.v === 'pc', u = num(one.value);
-    if (to === byPc) return;
-    if (to) { if (u > 0) n.value = dec(Math.max(.5, Math.round(num(inp.value) / u * 2) / 2)); }
-    else if (grams() > 0) inp.value = r1(grams());
-    byPc = to;
-    el.querySelectorAll('[data-amt] button').forEach((x) => x.classList.toggle('on', x === b));
-    el.querySelectorAll('[data-box]').forEach((x) => { x.hidden = (x.dataset.box === 'pc') !== byPc; });
-    upd();
-  }));
-  upd(); segPill(el);
+  // { g, u } или null (тогда уже показано, чего не хватает)
   return () => {
-    const u = byPc ? num(one.value) : null, g = grams();
-    if (byPc && !(num(n.value) > 0)) return toast('Введите, сколько штук'), null;
-    if (byPc && !(u > 0)) return toast('Введите вес одной штуки'), null;
-    if (!(g > 0)) return toast('Введите граммы'), null;
-    if (u) rememberUnit(food, u);
-    return { g, u };
+    if (grams > 0) return { g: grams, u: byOne ? one : null };
+    toast(byOne ? 'Введите количество' : 'Введите граммы');
+    return null;
   };
 }
 
@@ -490,10 +567,9 @@ function wireAmount(el, food, u0 = null) {
 function askAmount(meal, food, g0, u0) {
   const { g, u } = defPortion(food, g0, u0);
   const s = sheet(`
-    <h2>${esc(food.name)}</h2>
-    ${amountBlock(food, g, u)}
+    ${amountHead(food.name)}
     <button class="btn primary block" data-ok>Добавить в «${mealName(meal)}»</button>`);
-  const amount = wireAmount(s.el, food, u);
+  const amount = wireAmount(s.el, { name: food.name, food, target: food, g, u });
   s.el.querySelector('[data-ok]').addEventListener('click', () => {
     const a = amount();
     if (!a) return;
@@ -559,7 +635,7 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
   const mini = compactSheet(s.el, list, q, () => updBar());
   const getFood = (id) => foodById(id) || offCache.get(id) || aiCache.get(id);
 
-  const row = (f, g, u) => `<button class="food-row" data-id="${esc(f.id)}" ${g ? `data-lastg="${g}" data-lastu="${u || ''}"` : ''}>
+  const row = (f, g, u) => `<button class="food-row" data-id="${esc(f.id)}" ${g ? `data-lastg="${g}" data-lastu="${sizeStr(u)}"` : ''}>
       <span class="fr-name">${esc(f.name)}${f.src === 'recipe' ? ' <em class="tag">рецепт</em>' : f.src === 'ai' ? ' <em class="tag">≈</em>' : f.src !== 'base' ? ' <em class="tag">моё</em>' : ''}</span>
       <span class="fr-meta">${r0(f.kcal)} ккал · Б: ${fmt1(f.p)} Ж: ${fmt1(f.f)} У: ${fmt1(f.c)}${g ? ` · было ${portion(g, u)}` : ''}</span>
     </button>`;
@@ -567,11 +643,11 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
   const qaRow = (f, g0, u0) => {
     const { g, u } = sel.get(f.id) || defPortion(f, g0, u0), on = sel.has(f.id), v = calc(f, g);
     return `<div class="food-row has-qa${on ? ' sel' : ''}" data-row="${esc(f.id)}">
-      <button class="fr-main" data-id="${esc(f.id)}" data-lastg="${g}" data-lastu="${u || ''}">
+      <button class="fr-main" data-id="${esc(f.id)}" data-lastg="${g}" data-lastu="${sizeStr(u)}">
         <span class="fr-name">${esc(f.name)}${f.src === 'recipe' ? ' <em class="tag">рецепт</em>' : f.src === 'off' ? ' <em class="tag">OFF</em>' : f.src === 'ai' ? ' <em class="tag">≈</em>' : f.src !== 'base' ? ' <em class="tag">моё</em>' : ''}</span>
         <span class="fr-meta"><b class="qa-g">${portion(g, u)}</b> · ${r0(v.kcal)} ккал · Б: ${fmt1(v.p)} Ж: ${fmt1(v.f)} У: ${fmt1(v.c)}</span>
       </button>
-      <button class="qa-btn${on ? ' ok' : ''}" data-qa="${esc(f.id)}" data-g="${g}" data-u="${u || ''}" aria-label="Отметить ${portion(g, u)}">${icon('plus', 'qa-plus')}${icon('check', 'qa-check')}</button>
+      <button class="qa-btn${on ? ' ok' : ''}" data-qa="${esc(f.id)}" data-g="${g}" data-u="${sizeStr(u)}" aria-label="Отметить ${portion(g, u)}">${icon('plus', 'qa-plus')}${icon('check', 'qa-check')}</button>
     </div>`;
   };
   const R = multi ? qaRow : row;
@@ -596,7 +672,7 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
       const f = getFood(id);
       const tmp = document.createElement('div');
       const last = el.querySelector('[data-lastg]').dataset;
-      tmp.innerHTML = qaRow(f, num(last.lastg), num(last.lastu));
+      tmp.innerHTML = qaRow(f, num(last.lastg), sizeParse(last.lastu));
       const n = tmp.firstElementChild;
       el.replaceWith(n);
       if (pop) n.querySelector('.qa-btn').classList.add('pop');
@@ -618,7 +694,7 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
   // Нажатие на сам продукт: граммы → «Отметить» (в обычном режиме — сразу onPick)
   const askMark = (f, g, u) => {
     const on = sel.get(f.id);
-    askGrams(f, on || defPortion(f, g, u), !!on,
+    askGrams(f, f, on || defPortion(f, g, u), !!on,
       (a) => { sel.set(f.id, { food: f, ...a }); redrawRow(f.id, true); },
       () => { sel.delete(f.id); redrawRow(f.id, false); });
   };
@@ -626,17 +702,16 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
   const askRepeat = (e) => {
     if (!(e.g > 0)) return repToggle(e.id);
     const k = 100 / e.g, food = foodById(e.foodId);
-    askGrams({ id: food && food.id, unitG: e.unitG || unitOf(food), name: e.name, kcal: e.kcal * k, p: e.p * k, f: e.f * k, c: e.c * k, servingG: food && food.servingG }, { g: repNow(e).g, u: repNow(e).unitG }, repSel.has(e.id),
+    askGrams({ name: e.name, kcal: e.kcal * k, p: e.p * k, f: e.f * k, c: e.c * k }, food, { g: repNow(e).g, u: sizeOf(repNow(e)) }, repSel.has(e.id),
       (a) => { repG.set(e.id, a); repSel.add(e.id); drawRep(); },
       () => { repSel.delete(e.id); drawRep(); });
   };
-  const askGrams = (f, { g, u }, on, onOk, onUnmark) => {
+  const askGrams = (f, target, { g, u }, on, onOk, onUnmark) => {
     const a = sheet(`
-      <h2>${esc(f.name)}</h2>
-      ${amountBlock(f, g, u)}
+      ${amountHead(f.name)}
       <button class="btn primary block" data-ok>${on ? 'Сохранить' : 'Добавить'}</button>
       ${on ? '<button class="btn danger-text block" data-unmark>Убрать отметку</button>' : ''}`);
-    const amount = wireAmount(a.el, f, u);
+    const amount = wireAmount(a.el, { name: f.name, food: f, target, g, u, onSize: () => foodById(target.id) && draw() });
     a.el.querySelector('[data-ok]').addEventListener('click', () => {
       const v = amount();
       if (!v) return;
@@ -672,12 +747,12 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
   };
   list.addEventListener('click', (ev) => {
     const qa = ev.target.closest('[data-qa]');
-    if (qa) { const f = getFood(qa.dataset.qa); f && toggle(f, num(qa.dataset.g), num(qa.dataset.u)); return; }
+    if (qa) { const f = getFood(qa.dataset.qa); f && toggle(f, num(qa.dataset.g), sizeParse(qa.dataset.u)); return; }
     const b = ev.target.closest('[data-id]');
     if (!b) return;
     const f = getFood(b.dataset.id);
     if (!f) return;
-    const g = b.dataset.lastg ? num(b.dataset.lastg) : null, u = num(b.dataset.lastu);
+    const g = b.dataset.lastg ? num(b.dataset.lastg) : null, u = sizeParse(b.dataset.lastu);
     if (multi) return askMark(f, g, u);
     s.close();
     onPick(f.src === 'off' && !foodById(f.id) ? saveFood(f) : f, g, u);
@@ -698,10 +773,10 @@ export function pickFood({ title, onPick, allowTools = true, meal, multi, repeat
       const ab = rep.querySelector('[data-repall]');
       setOk(ab, all, ab.classList.contains('ok') !== all);
       rep.querySelector('[data-repk]').textContent = n && !all ? `${n} из ${yest.length}` : `${r0(kcalOf(yest.map(repNow)))} ккал`;
-      if (!many) rep.querySelector('[data-repnames]').textContent = `${yest[0].name} · ${tr(portion(repNow(yest[0]).g, repNow(yest[0]).unitG))}`;
+      if (!many) rep.querySelector('[data-repnames]').textContent = `${yest[0].name} · ${tr(portion(repNow(yest[0]).g, sizeOf(repNow(yest[0]))))}`;
       rep.querySelectorAll('[data-repitem]').forEach((it) => {
         const on = repSel.has(it.dataset.repitem), e = repNow(yest.find((x) => x.id === it.dataset.repitem));
-        it.querySelector('[data-repinfo]').innerHTML = `<b class="qa-g">${portion(e.g, e.unitG)}</b> · ${r0(e.kcal)} ккал`;
+        it.querySelector('[data-repinfo]').innerHTML = `<b class="qa-g">${portion(e.g, sizeOf(e))}</b> · ${r0(e.kcal)} ккал`;
         if (it.classList.contains('sel') === on) return;
         it.classList.toggle('sel', on);
         const b = it.querySelector('.qa-btn');
@@ -806,24 +881,14 @@ export function customFood({ data = {}, onSaved, title = 'Свой продук�
       <label class="field"><span>Жиры</span><input data-f="f" inputmode="decimal" value="${data.f != null ? r1(data.f) : ''}"></label>
       <label class="field"><span>Углев.</span><input data-f="c" inputmode="decimal" value="${data.c != null ? r1(data.c) : ''}"></label>
     </div>
-    <div class="field"><span>Штуки (необязательно)</span>
-      <div class="pc-set"><input data-pn inputmode="decimal" value="${unitOf(data) ? 1 : ''}" placeholder="10" aria-label="Сколько штук"><span>шт весят</span>
-        <input data-pg inputmode="decimal" value="${unitOf(data) ? dec(unitOf(data)) : ''}" placeholder="500" aria-label="Сколько они весят, г"><span>г</span></div>
-      <small class="pc-hint" data-ph></small></div>
+    ${sizeFields(unitOf(data), 'Штука или порция (необязательно)')}
     <p class="hint" data-check></p>
     <button class="btn primary block" data-save>Сохранить продукт</button>
     <button class="btn ghost block" data-close>Отмена</button>`, { guard: () => dirty });
   let dirty = false;
   s.el.addEventListener('input', () => { dirty = true; });
   const get = (k) => s.el.querySelector(`[data-f="${k}"]`).value;
-  // можно указать сразу всю упаковку («10 шт весят 500 г») или одну штуку
-  const pn = s.el.querySelector('[data-pn]'), pg = s.el.querySelector('[data-pg]');
-  const one = () => { const n = pn.value.trim() ? num(pn.value) : 1; return n > 0 && num(pg.value) > 0 ? num(pg.value) / n : 0; };
-  const hint = () => {
-    s.el.querySelector('[data-ph]').textContent = one() ? `1 шт — ${dec(one())} г` : 'Например, вся упаковка: сколько в ней штук и сколько она весит';
-  };
-  [pn, pg].forEach((x) => x.addEventListener('input', hint));
-  hint();
+  const getSize = wireSize(s.el);
   // Проверка: 4·Б + 9·Ж + 4·У должно быть близко к калориям — ловит ошибки распознавания
   const check = () => {
     const est = 4 * num(get('p')) + 9 * num(get('f')) + 4 * num(get('c'));
@@ -837,13 +902,14 @@ export function customFood({ data = {}, onSaved, title = 'Свой продук�
   s.el.querySelector('[data-save]').addEventListener('click', () => {
     if (!get('name').trim()) return toast('Введите название');
     if (num(get('kcal')) <= 0 && num(get('p')) + num(get('f')) + num(get('c')) <= 0) return toast('Введите КБЖУ');
-    if (!one() && (num(pn.value) > 1 || pg.value.trim())) return toast('Укажите и число штук, и их вес');
-    const f = saveFood({ ...data, name: get('name'), kcal: get('kcal'), p: get('p'), f: get('f'), c: get('c'), unitG: one(),
+    const u = getSize();
+    if (u === undefined) return;
+    const f = saveFood({ ...data, name: get('name'), kcal: get('kcal'), p: get('p'), f: get('f'), c: get('c'), servingG: null, unitG: null, ...sizeData(u),
       // цифры оценки поправили вручную — это уже не «≈»
       src: data.src === 'ai' && ['kcal', 'p', 'f', 'c'].some((k) => num(get(k)) !== r1(num(data[k]))) ? 'user' : data.src || 'user' });
     s.close();
     toast('Продукт сохранён в базу');
-    onSaved && onSaved(f, f.unitG ? null : data.servingG || null);
+    onSaved && onSaved(f);
   });
 }
 
@@ -1085,6 +1151,8 @@ async function runEstimate(meal, fn, chooseMeal, again = null) {
     return retryToast(e, () => { day = d; runEstimate(meal, fn, chooseMeal); });
   }
   if (!items.length) { again && again(); return toast('Не удалось ничего распознать'); }
+  // Размер для базы: штука, а если Gemini не посчитал штуками — вся порция
+  const baseSize = (r) => (r.u ? size(r.u, 'pc') : size(r.g, 'por'));
   // u — вес штуки (если Gemini посчитал штуками), pc — вводим штуками; base — сохранить ли в свои продукты
   const same = (a, b) => norm(a).trim() === norm(b).trim();
   const rows = items.map((it) => {
@@ -1104,7 +1172,7 @@ async function runEstimate(meal, fn, chooseMeal, again = null) {
       <div class="est" data-row="${i}">
         <input type="checkbox" checked data-i="${i}" aria-label="${esc(r.name)}">
         <div class="est-name"><span data-notr>${esc(r.name)}</span><small data-k="${i}"></small>
-          ${r.has ? '<small class="est-has">Уже в базе</small>' : `<button class="est-base" data-base="${i}" aria-pressed="false">${icon('plus', 'qa-plus')}${icon('check', 'qa-check')}<span>В базу</span></button>`}</div>
+          ${r.has ? '<small class="est-has">Уже в базе</small>' : `<button class="est-base" data-base="${i}" aria-pressed="false">${icon('plus', 'qa-plus')}${icon('check', 'qa-check')}<span data-bt="${i}">В базу</span></button>`}</div>
         <input class="est-g" data-g="${i}" inputmode="decimal" aria-label="Количество">
         ${r.u ? `<button class="est-u" data-unit="${i}" aria-label="Граммы или штуки"></button>` : '<span class="est-u">г</span>'}
       </div>`).join('')}</div>
@@ -1122,6 +1190,7 @@ async function runEstimate(meal, fn, chooseMeal, again = null) {
       const v = calc(r.per, r.g);
       $(`[data-k="${i}"]`).textContent = `${r.pc ? `${r0(r.g)} г · ` : ''}${r0(v.kcal)} ккал · Б: ${r0(v.p)} Ж: ${r0(v.f)} У: ${r0(v.c)}`;
       $(`[data-row="${i}"]`).classList.toggle('off', !r.on);
+      if (!r.has) $(`[data-bt="${i}"]`).textContent = r.base && r.g > 0 ? `В базу: ${baseSize(r).k === 'por' ? 'порция' : 'штука'} ${r0(baseSize(r).g)} г` : 'В базу';
       if (r.on) for (const k in t) t[k] += v[k];
     });
     $('[data-total]').innerHTML = `Итого <b>${r0(t.kcal)}</b> ккал <span>Б: ${r0(t.p)}</span><span>Ж: ${r0(t.f)}</span><span>У: ${r0(t.c)}</span>`;
@@ -1136,7 +1205,7 @@ async function runEstimate(meal, fn, chooseMeal, again = null) {
     const b = $(`[data-base="${i}"]`);
     b && b.addEventListener('click', () => {
       r.base = !r.base; vibrate(10);
-      b.classList.toggle('on', r.base); b.setAttribute('aria-pressed', r.base);
+      b.classList.toggle('on', r.base); b.setAttribute('aria-pressed', r.base); upd();
     });
   });
   upd();
@@ -1147,8 +1216,8 @@ async function runEstimate(meal, fn, chooseMeal, again = null) {
     const saved = [];
     const ids = take.map((r) => {
       let food = { id: 'ai', name: r.name, ...r.per };
-      if (r.base) { food = saveFood({ name: r.name, ...r.per, unitG: r.u, src: 'ai' }); saved.push(food.id); }
-      return addEntryOn(d, m, food, r.g, { approx: true, ...(r.pc ? { unitG: r.u } : {}) }).id;
+      if (r.base) { food = saveFood({ name: r.name, ...r.per, ...sizeData(baseSize(r)), src: 'ai' }); saved.push(food.id); }
+      return addEntryOn(d, m, food, r.g, { approx: true, ...(r.pc ? sizeData(size(r.u, 'pc')) : {}) }).id;
     });
     s.close(); render();
     toastAdded(saved.length ? `Добавлено (≈), в базу: ${saved.length}` : 'Добавлено (≈)', d, ids, () => saved.forEach((id) => delete state.foods[id]));

@@ -3,7 +3,7 @@ import { state, save, saveNow, exportData, importData } from './store.js';
 import { icon } from './icons.js';
 import * as G from './gemini.js';
 import * as MediaStore from './mediastore.js';
-import { pickFood, customFood, saveFood, calc, photoFlow, unitOf } from './nutrition.js';
+import { pickFood, customFood, saveFood, calc, photoFlow, unitOf, sizeText } from './nutrition.js';
 import { applyTheme } from './theme.js';
 import { LANG } from './i18n.js';
 import { esc, todayKey, prettyDate, shortDate, num, r0, r1, fmt1, sheet, confirmSheet, toast, segPill } from './util.js';
@@ -192,6 +192,7 @@ function recipes() {
   s.el.querySelector('[data-new]').addEventListener('click', () => { s.close(); editRecipe(); });
 }
 
+const ingSize = (u) => (u ? { u: u.g, k: u.k, pc: u.g >= 30, ...(u.g >= 30 ? { g: u.g } : {}) } : {});
 const fmtN = (n) => String(Math.round(n * 100) / 100).replace('.', LANG === 'en' ? '.' : ',');
 function editRecipe(orig) {
   const r = orig ? JSON.parse(JSON.stringify(orig.recipe)) : { items: [], cookedG: '' };
@@ -218,14 +219,19 @@ function editRecipe(orig) {
       <h2>${orig ? 'Рецепт' : 'Новый рецепт'}</h2>
       <label class="field"><span>Название</span><input data-name value="${esc(name)}" placeholder="Напр. Овсянка с бананом"></label>
       <h3>Ингредиенты</h3>
-      ${r.items.map((it, i) => `<div class="ing"><span>${esc(it.name)}${it.pc && it.u ? `<small data-igg="${i}">${r0(it.g)} г</small>` : ''}</span><input data-ig="${i}" inputmode="decimal" value="${it.pc && it.u ? fmtN(it.g / it.u) : it.g}">${it.u ? `<button class="est-u" data-iu="${i}" aria-label="Граммы или штуки">${it.pc ? 'шт' : 'г'}</button>` : '<span class="est-u">г</span>'}<button class="icon-btn sm" data-rm="${i}" aria-label="Убрать">${icon('close')}</button></div>`).join('') || '<p class="muted small">Пока пусто</p>'}
+      ${r.items.map((it, i) => `<div class="ing"><span>${esc(it.name)}${it.pc && it.u ? `<small data-igg="${i}">${r0(it.g)} г</small>` : ''}</span><input data-ig="${i}" inputmode="decimal" value="${it.pc && it.u ? fmtN(it.g / it.u) : it.g}">${it.u ? `<button class="est-u" data-iu="${i}" aria-label="Единица: граммы, штуки или порции">${it.pc ? (it.k === 'por' ? 'порц.' : 'шт') : 'г'}</button>` : '<span class="est-u">г</span>'}<button class="icon-btn sm" data-rm="${i}" aria-label="Убрать">${icon('close')}</button></div>`).join('') || '<p class="muted small">Пока пусто</p>'}
       <button class="btn ghost block" data-add>+ Ингредиент</button>
       <label class="field"><span data-raw></span><input data-cooked inputmode="decimal" value="${esc(r.cookedG)}"></label>
-      <label class="field"><span>Сколько штук получилось (если считаете штуками)</span><input data-pcs inputmode="decimal" value="${esc(r.pieces || '')}" placeholder="Напр. 12 сырников"></label>
+      <div class="field"><span>Сколько получилось (необязательно)</span><div class="pc-set"><input data-pcs inputmode="decimal" value="${esc(r.pieces || '')}" placeholder="—" aria-label="Сколько получилось">
+        <div class="seg sm" data-pck>${[['pc', 'Штук'], ['por', 'Порций']].map(([k, l]) => `<button data-v="${k}" class="${(r.piecesK || 'pc') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div></div>
       <div class="calc-out" data-sums></div>
       <button class="btn primary block" data-save>Сохранить рецепт</button>
       ${orig ? '<button class="btn danger-text block" data-del>Удалить рецепт</button>' : ''}`;
-    sums();
+    sums(); segPill(s.el);
+    s.el.querySelectorAll('[data-pck] button').forEach((b) => b.addEventListener('click', () => {
+      r.piecesK = b.dataset.v;
+      s.el.querySelectorAll('[data-pck] button').forEach((x) => x.classList.toggle('on', x === b));
+    }));
     s.el.querySelector('[data-name]').addEventListener('input', (e) => (name = e.target.value));
     s.el.querySelectorAll('[data-ig]').forEach((i) => i.addEventListener('input', () => { 
       const it = r.items[+i.dataset.ig], small = s.el.querySelector(`[data-igg="${i.dataset.ig}"]`);
@@ -239,15 +245,15 @@ function editRecipe(orig) {
     s.el.querySelector('[data-pcs]').addEventListener('input', (e) => { r.pieces = e.target.value; });
     s.el.querySelector('[data-add]').addEventListener('click', () => pickFood({
       title: 'Ингредиент', allowTools: false,
-      onPick: (f) => { r.items.push({ foodId: f.id, name: f.name, kcal: f.kcal, p: f.p, f: f.f, c: f.c, ...(unitOf(f) ? { u: unitOf(f), pc: unitOf(f) >= 30, g: unitOf(f) >= 30 ? unitOf(f) : 100 } : { g: 100 }) }); draw(); },
+      onPick: (f) => { r.items.push({ foodId: f.id, name: f.name, kcal: f.kcal, p: f.p, f: f.f, c: f.c, g: 100, ...ingSize(unitOf(f)) }); draw(); },
     }));
     s.el.querySelector('[data-save]').addEventListener('click', () => {
       if (!name.trim()) return toast('Введите название');
       const { tot, cooked, k } = total();
       if (!r.items.length || !(cooked > 0)) return toast('Добавьте ингредиенты');
       saveFood({ id: orig && orig.id, name, kcal: tot.kcal * k, p: tot.p * k, f: tot.f * k, c: tot.c * k, src: 'recipe', recipe: r,
-        // вес штуки: из числа готовых штук, иначе тот, что указан при записи в дневник
-        unitG: num(r.pieces) > 0 ? cooked / num(r.pieces) : orig && !num(orig.recipe.pieces) ? orig.unitG : 0 });
+        // размер: из числа готовых штук или порций, иначе тот, что задан в меню «Размер порции»
+        ...(num(r.pieces) > 0 ? { unitG: cooked / num(r.pieces), unitK: r.piecesK } : orig && !num(orig.recipe.pieces) ? { unitG: orig.unitG, unitK: orig.unitK } : {}) });
       s.close(); toast('Рецепт сохранён'); render();
     });
     const del = s.el.querySelector('[data-del]');
@@ -275,7 +281,7 @@ function myFoods() {
 function editFood(f, after) {
   const s = sheet(`<h2>${esc(f.name)}</h2>
     <p>${r0(f.kcal)} ккал · Б: ${fmt1(f.p)} · Ж: ${fmt1(f.f)} · У: ${fmt1(f.c)} на 100 г</p>
-    ${f.unitG ? `<p class="muted small">1 шт — ${fmt1(f.unitG)} г</p>` : ''}
+    ${unitOf(f) ? `<p class="muted small">${sizeText(unitOf(f))}</p>` : ''}
     ${f.barcode ? `<p class="muted small">Штрих-код ${esc(f.barcode)}</p>` : ''}
     <button class="btn ghost block" data-edit>Изменить</button>
     <button class="btn danger-text block" data-del>Удалить продукт</button>`);
